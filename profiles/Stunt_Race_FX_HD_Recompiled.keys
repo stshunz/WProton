@@ -1,0 +1,1 @@
+{"actions_player1": [{"trigger": ["hotkey", "start"], "type": "key", "target": ["KEY_LEFTALT", "KEY_F4"]}, {"trigger": "r3", "type": "key", "target": "KEY_V"}], "wproton_para": "Stunt_Race_FX_HD_Recompiled"}

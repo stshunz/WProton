@@ -1,0 +1,126 @@
+{
+  "wproton_para": "V-Rally_4",
+  "actions_player1": [
+    {
+      "trigger": [
+        "hotkey",
+        "start"
+      ],
+      "type": "key",
+      "target": [
+        "KEY_LEFTALT",
+        "KEY_F4"
+      ]
+    },
+    {
+      "trigger": "start",
+      "type": "key",
+      "target": "KEY_ENTER"
+    },
+    {
+      "trigger": "select",
+      "type": "key",
+      "target": "KEY_ESC"
+    },
+    {
+      "trigger": "pageup",
+      "type": "key",
+      "target": "KEY_1"
+    },
+    {
+      "trigger": "pagedown",
+      "type": "key",
+      "target": "KEY_3"
+    },
+    {
+      "trigger": "r2",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "l2",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "joystick1left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "joystick1right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "down",
+      "type": "key",
+      "target": "KEY_D"
+    },
+    {
+      "trigger": "right",
+      "type": "key",
+      "target": "KEY_R"
+    },
+    {
+      "trigger": "left",
+      "type": "key",
+      "target": "KEY_Q"
+    },
+    {
+      "trigger": "b",
+      "type": "key",
+      "target": "KEY_ESC"
+    },
+    {
+      "trigger": "y",
+      "type": "key",
+      "target": "KEY_SPACE"
+    },
+    {
+      "trigger": "joystick1up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "joystick1down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "joystick2up",
+      "type": "key",
+      "target": "KEY_S"
+    },
+    {
+      "trigger": "joystick2down",
+      "type": "key",
+      "target": "KEY_X"
+    },
+    {
+      "trigger": "r3",
+      "type": "key",
+      "target": "KEY_M"
+    },
+    {
+      "trigger": "a",
+      "type": "key",
+      "target": "KEY_LEFTSHIFT"
+    },
+    {
+      "trigger": "x",
+      "type": "key",
+      "target": "KEY_ENTER"
+    },
+    {
+      "trigger": "up",
+      "type": "key",
+      "target": "KEY_B"
+    },
+    {
+      "trigger": "l3",
+      "type": "key",
+      "target": "KEY_A"
+    }
+  ]
+}
