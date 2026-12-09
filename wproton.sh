@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.34"
+WPROTON_VERSION="2.35"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -966,7 +966,7 @@ LANG_DIR="$BASE_DIR/lang"
 # La linea LANG_EN_VERSION la escribe el build aqui, con el hash del
 # contenido de la tabla. Va en linea propia porque asi son todos los
 # marcadores de este fichero, y porque auditoria_final.py los cuenta asi.
-LANG_EN_VERSION="c4d212041e22"
+LANG_EN_VERSION="3c19b6cd28bd"
 
 write_lang_en() {
     # El ingles viaja DENTRO de wproton.sh y se escribe en lang/en.json si
@@ -1280,7 +1280,7 @@ write_lang_en() {
  "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)": "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)",
  "WineD3D (sin Vulkan)": "WineD3D (no Vulkan)",
  "Xbox": "Xbox",
- "__version__": "c4d212041e22",
+ "__version__": "3c19b6cd28bd",
  "aceptar": "accept",
  "arcade - synthwave con efecto CRT": "arcade - synthwave with CRT effect",
  "auto (autorun.cmd / escaneo)": "auto (autorun.cmd / scan)",
@@ -12177,7 +12177,7 @@ WP_JUGANDO=0                             # 1 = hay una partida en marcha
 # se llamaran STEAM_OVERLAY, load_profile pisaria el general en cada
 # lanzamiento y el ajuste de settings.conf no serviria para nada.
 STEAM_OVERLAY_GENERAL=1                  # lo que significa "auto" en el perfil
-WP_WINEBOOT_TIMEOUT=180                  # re-registrar el prefijo con otro wine
+WP_WINEBOOT_TIMEOUT=30                   # re-registrar el prefijo con otro wine
 WP_WINESERVER_TIMEOUT=20                 # cerrar los procesos de un prefijo
 # EL RUNNER EN USO, DECLARADO AQUI Y NO SOLO DENTRO DE build_runner_cmd.
 #
@@ -36354,6 +36354,102 @@ wineserver_cerrar_prefijo() {
     return 0
 }
 
+prefijo_wineboot_acotado() {
+    # EL "wineboot -u" DE TODO EL PROYECTO, EN UN SOLO SITIO.
+    #
+    # $1 = binario de wine, $2 = carpeta del runner, $3 = tipo de runner,
+    # $4 = quien llama (para el registro).
+    #
+    # Devuelve: 0 si termino | 124 si se paso del plazo | 70 si no hay con que
+    # hacerlo | 71 si el sistema no trae 'timeout' | otro = el rc del wineboot.
+    #
+    # POR QUE EXISTE ESTA FUNCION
+    #
+    # Hay DOS caminos que re-inicializan un prefijo: prefijo_wine_reparar -un
+    # prefijo hecho por Proton que va a usar un runner Wine- y
+    # bundled_prefix_prepare -un prefijo que viene dentro de un wsquashfs de
+    # Batocera-. El 20/11 se arreglo el primero: cerrar el prefijo antes,
+    # plazo, y cerrar en vez de esperar. El segundo se quedo con el codigo de
+    # antes, que es el que colgaba. OTRA VEZ LA MISMA RESPUESTA EN DOS SITIOS,
+    # que es como se rompe siempre este proyecto.
+    #
+    # LAS DOS ORDENES QUE HAY AQUI ESPERAN PARA SIEMPRE SI NADIE LAS PARA, y
+    # las dos cosas estan escritas en las fuentes, no son sospechas:
+    #
+    #   - "wineboot -u" lanza un rundll32 por cada seccion de setupapi que
+    #     tiene que instalar y espera a CADA UNO con
+    #       MsgWaitForMultipleObjects( 1, &process, FALSE, INFINITE, QS_ALLINPUT )
+    #     (programs/wineboot/wineboot.c, rama wine-9.0). INFINITE es literal.
+    #
+    #   - "wineserver -w" es, segun su manual, "wait until the currently
+    #     running wineserver terminates", y el wineserver NO termina mientras
+    #     le quede un proceso cliente vivo (mas 3 s de cortesia). Si queda uno
+    #     que no se va a ir, se espera para siempre.
+    #
+    # Y "wineboot -u" deja procesos vivos con facilidad: ejecuta las claves Run
+    # y los elementos de Inicio del prefijo con ShellExecuteW y NO LOS ESPERA
+    # (mismo fichero). Un prefijo de Batocera trae lo que le pusieran sus
+    # scripts, y ahi no manda nadie de los nuestros.
+    #
+    # Asi que aqui: se cierra el prefijo ANTES -el remedio que documenta
+    # wine-tkg en sus issues #387 y #393-, el wineboot va con PLAZO, y al
+    # terminar se CIERRA el prefijo en vez de esperar a que se vacie solo.
+    local wbin="${1:-}" rdir="${2:-}" kind="${3:-}" quien="${4:-wineboot}"
+    [ -n "$wbin" ] && [ -x "$wbin" ] || { log "$quien: sin binario de wine usable" WARN; return 70; }
+    [ -n "${WINEPREFIX:-}" ] && [ -d "$WINEPREFIX" ] || { log "$quien: sin WINEPREFIX" WARN; return 70; }
+
+    wineserver_cerrar_prefijo "$rdir" "$kind"
+
+    # SI NO HAY "timeout", NO SE LANZA A PELO. Sin plazo, un wineboot que se
+    # cuelga deja WProton ahi para siempre y sin pista de donde. Mejor no
+    # hacerlo y decirlo; quien llama decide que contar en pantalla.
+    if ! command -v timeout >/dev/null 2>&1; then
+        log "$quien: el sistema no trae 'timeout'; no se hace wineboot -u" WARN
+        return 71
+    fi
+
+    # EL PLAZO SON 30 s, Y SALE DE MEDIRLO, NO DE UN NUMERO REDONDO.
+    #
+    # Estuvo en 180 y Dani lo paro en seco: "no podemos tardar 180 segundos en
+    # cargar un juego, ese limite no tiene sentido". Tenia razon, y mi error
+    # fue medir el plazo contra la pregunta equivocada: yo lo pense como
+    # "¿cuanto necesita el wineboot?" y lo que decide es "¿cuanto puede esperar
+    # alguien que acaba de pulsar JUGAR?".
+    #
+    # Los wineboot que SI terminan, medidos en sus registros con esta misma
+    # linea de abajo: 4, 5, 6, 9, 10, 17 y 19 s. El peor caso observado es 19,
+    # asi que 30 los cubre todos con bastante margen y corta en 30 -no en 180-
+    # los que no van a terminar nunca.
+    #
+    # Y que un wineboot cortado cuesta poco ya se sabia: el juego arranca sin
+    # el. En carpeta no se hace ninguno, y justo despues se reponen a mano las
+    # DLL del runner, que es la parte que hace falta.
+    local _t0 _t1 _rc=0
+    _t0="$(date +%s 2>/dev/null)" || _t0=0
+    log "$quien: wineboot -u en $WINEPREFIX (plazo ${WP_WINEBOOT_TIMEOUT:-30}s)"
+    if [ -n "${WINEARCH:-}" ]; then
+        timeout -k 10 "${WP_WINEBOOT_TIMEOUT:-30}" \
+            env WINEPREFIX="$WINEPREFIX" WINEARCH="$WINEARCH" \
+            "$wbin" wineboot -u >> "$LOG_FILE" 2>&1 || _rc=$?
+    else
+        timeout -k 10 "${WP_WINEBOOT_TIMEOUT:-30}" \
+            env WINEPREFIX="$WINEPREFIX" \
+            "$wbin" wineboot -u >> "$LOG_FILE" 2>&1 || _rc=$?
+    fi
+    # LA LINEA QUE FALTABA, Y ES LA MITAD DEL ARREGLO.
+    #
+    # En el registro del Halo 2 (08/12) la ultima linea era la salida de wine y
+    # despues NADA. Con eso no se puede saber si el que se quedo colgado fue el
+    # wineboot o el wineserver de despues: las dos cosas caen dentro del mismo
+    # "Actualizando el prefijo...". Ahora el registro lo dice.
+    _t1="$(date +%s 2>/dev/null)" || _t1="$_t0"
+    log "$quien: wineboot -u termino con rc=$_rc en $((_t1 - _t0))s"
+
+    # Y AL TERMINAR SE CIERRA EL PREFIJO, NO SE ESPERA A QUE SE VACIE.
+    wineserver_cerrar_prefijo "$rdir" "$kind"
+    return "$_rc"
+}
+
 prefijo_wine_reparar() {
     # Deja usable con un runner WINE un prefijo que creo PROTON.
     #
@@ -36407,36 +36503,20 @@ prefijo_wine_reparar() {
     #
     # Es el caso del prefijo de TeknoParrot: lo comparten varios juegos, van en
     # carpeta y hasta ahora ese camino no cerraba nada al terminar.
-    wineserver_cerrar_prefijo "$rdir" "wine"
-
     say "[+] El prefijo lo creo Proton: re-registrando los servicios para $actual"
     say "    (unos segundos, y solo esta vez con este runner)"
-    log "prefijo_wine_reparar: wineboot -u en $WINEPREFIX con $actual" 
-    loading_say "Preparando el prefijo para $actual (hasta ${WP_WINEBOOT_TIMEOUT:-180}s)..."
+    loading_say "Preparando el prefijo para $actual (hasta ${WP_WINEBOOT_TIMEOUT:-30}s)..."
 
-    # CON LIMITE DE TIEMPO, como los verbos de winetricks. Un wineboot que se
-    # queda esperando colgaria el lanzamiento entero, y eso ya nos paso.
-    # SI NO HAY "timeout", NO SE LANZA A PELO.
-    #
-    # Antes, sin timeout instalado, _tmo quedaba vacio y "wineboot -u" corria
-    # SIN LIMITE: si se colgaba, WProton se quedaba ahi para siempre y no habia
-    # forma de saber en que. Mejor no hacerlo y decirlo.
-    local _tmo=""
-    if command -v timeout >/dev/null 2>&1; then
-        _tmo="timeout -k 10 ${WP_WINEBOOT_TIMEOUT:-180}"
-    else
+    # EL wineboot VA POR prefijo_wineboot_acotado, QUE ES EL UNICO SITIO DONDE
+    # SE HACE. Cierra el prefijo antes, pone plazo, apunta cuanto tardo y
+    # cierra al terminar. Lo que se decide aqui es solo que contar en pantalla.
+    local _rc_wb=0
+    prefijo_wineboot_acotado "$wbin" "$rdir" "wine" prefijo_wine_reparar || _rc_wb=$?
+    if [ "$_rc_wb" = 71 ]; then
         say "AVISO: no hay 'timeout' en el sistema; no se re-registra el prefijo."
         say "       Si este juego da errores de COM o de video, instala coreutils"
         say "       o usa un prefijo propio para el."
-        log "prefijo_wine_reparar: sin 'timeout', se salta wineboot -u" WARN
         return 0
-    fi
-    local _rc_wb=0
-    if [ -n "${WINEARCH:-}" ]; then
-        $_tmo env WINEPREFIX="$WINEPREFIX" WINEARCH="$WINEARCH" \
-            "$wbin" wineboot -u >> "$LOG_FILE" 2>&1 || _rc_wb=$?
-    else
-        $_tmo env WINEPREFIX="$WINEPREFIX" "$wbin" wineboot -u >> "$LOG_FILE" 2>&1 || _rc_wb=$?
     fi
     # 124 = se agoto el plazo. NO SE CALLA.
     #
@@ -36449,15 +36529,10 @@ prefijo_wine_reparar() {
         say "       Suele ser un proceso de Wine de otra version que sigue vivo"
         say "       en este prefijo. Cierra WProton del todo y vuelve a entrar."
         say "       Si se repite, usa un prefijo propio para este juego."
-        log "prefijo_wine_reparar: wineboot -u agoto el plazo (${WP_WINEBOOT_TIMEOUT:-180}s) en $WINEPREFIX" WARN
         # SIN MARCA: no se da por bueno lo que no termino. La proxima vez se
         # vuelve a intentar, que es lo correcto, y ahora ademas se avisa.
         return 0
     fi
-    # Se espera a que wineserver termine de asentarse antes de lanzar el juego.
-    # Y se cierra lo que wineboot haya dejado abierto. "-k" y luego "-w", no
-    # "-w" a secas: esperar sin cerrar era esperar a algo que no se iba a ir.
-    wineserver_cerrar_prefijo "$rdir" "wine"
 
     printf '%s' "$actual" > "$marca" 2>/dev/null
     say "[+] Prefijo listo para $actual"
@@ -45891,6 +45966,39 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 09/12, AL SUBIR A LA 2.35: fuera los dos de la 2.34 y dentro UNO.
+    #
+    # LA 2.34 SI SE PUBLICO, y lo confirmo Dani al subir ("la 2.35 lleva solo
+    # el prefijo de hoy"). Asi que sus dos puntos -LiquidFrames y los juegos de
+    # Linux empaquetados- ya los tiene la gente, se van del aviso y pasan a la
+    # lista negra de prueba_novedades.sh. La regla de la 2.15, normal.
+    #
+    # Y EL PUNTO DEL PREFIJO INCLUIDO NO VA A LA LISTA NEGRA aunque estuviera
+    # en NOVEDADES-2.34.md un dia: se escribio el 08/12, DESPUES de que la 2.34
+    # saliera, asi que no lo ha visto nadie. Es novedad de la 2.35 y su seccion
+    # se ha movido de NOVEDADES-2.34.md a NOVEDADES-2.35.md. Es exactamente el
+    # caso de LiquidFrames en la 2.33: la lista negra es de lo PUBLICADO, no de
+    # lo que paso por el fichero.
+    #
+    # UNO SOLO, Y ES EL QUE SE NOTA: un juego empaquetado con su prefijo que no
+    # arrancaba -o que arrancaba la primera vez y la segunda ya no, o que
+    # tardaba tres minutos- ahora arranca y al momento. Las tres cosas que lo
+    # arreglaron son la misma de cara al usuario, asi que es un punto y no tres.
+    #
+    # Y ESTA CONFIRMADO POR DANI ANTES DE PUBLICARSE, que es la regla que salio
+    # de la 2.15: 09/12, 17:47, "ha funcionado perfecto, subimos a la 2.35".
+    #
+    # OJO, Y ES EL MISMO OJO DE LA 2.26: en la 2.15 se prometio DOS VECES que
+    # el prefijo incluido estaba arreglado cuando se habia sacado por la
+    # regresion del 18/10, y de ahi viene toda esta disciplina. Este punto
+    # entra porque esta confirmado funcionando en la Deck de Dani, y porque es
+    # trabajo NUEVO: la tanda del 18/10 sigue en PENDIENTE-PREFIJOS.md y de ella
+    # no se promete nada.
+    #
+    # Lo demas de estos dos dias NO entra, por el criterio de siempre: el
+    # plazo del wineboot, las carpetas destapadas y la DLL que el runner no
+    # trae son el COMO, no el que. Van contados en NOVEDADES-2.35.md.
+    #
     # 27/11, AL SUBIR A LA 2.34: fuera los dos de la 2.33 y dentro DOS.
     #
     # LA 2.33 SI SE PUBLICO, y lo confirmo Dani al subir: "si se publico: la
@@ -46155,9 +46263,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Generar fotogramas sin comprar nada: LiquidFrames (gratis, de otros).
-
-  Los juegos de Linux empaquetados se reconocen solos.
+  Los juegos con su prefijo dentro del archivo arrancan, y al momento.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -48526,11 +48632,35 @@ dependencias_del_juego_buscar() {
         \( -iname 'redist*' -o -iname '_CommonRedist' -o -iname 'prereq*' \) \
         2>/dev/null | head -n1)"
     [ -n "$deps" ] || return 1
+    # Y LOS .msi, QUE FALTABAN (28/11).
+    #
+    # Un tester: "al instalar librerias en un prefijo no soporta el formato
+    # msi". Y era verdad por dos sitios: aqui no se buscaban -asi que un juego
+    # cuya carpeta de dependencias trae .msi salia con "este juego no trae
+    # dependencias propias"- y mas abajo se ejecutaban como si fueran
+    # programas, que es algo que Windows tampoco hace: un .msi no se ejecuta,
+    # se le pasa a msiexec.
+    #
+    # POR QUE LOS .exe VAN POR NOMBRE Y LOS .msi NO: la lista de .exe es una
+    # lista blanca de nombres porque en una carpeta de dependencias hay tambien
+    # el instalador del propio juego, y "setup.exe" no se puede distinguir del
+    # de una libreria. Con los .msi el nombre no ayuda -xnafx40_redist.msi,
+    # dotNetFx35.msi, PhysX.msi, el de un codec...- y el filtro de verdad es
+    # OTRO: la carpeta. Estamos dentro de 'dependencies', 'redist',
+    # '_CommonRedist' o 'prereq', que es donde el fabricante pone lo que el
+    # juego necesita. Un .msi ahi dentro es una dependencia por construccion.
+    #
+    # Y antes de instalar nada se le ensena al usuario la lista con los nombres
+    # y se le pregunta, asi que un .msi raro se ve antes de pasar por el.
+    #
+    # .msp tambien: es el mismo formato en version parche, y lo unico que
+    # cambia es la letra que se le pasa a msiexec (/p en vez de /i).
     local inst
     inst="$(find "$deps" -maxdepth 4 -type f \
         \( -iname 'DXSETUP.exe' -o -iname 'vcredist*.exe' -o -iname 'vc_redist*.exe' \
            -o -iname 'dotnet*.exe' -o -iname 'ndp*.exe' -o -iname 'oalinst.exe' \
-           -o -iname 'PhysX*.exe' \) 2>/dev/null | sort)"
+           -o -iname 'PhysX*.exe' \
+           -o -iname '*.msi' -o -iname '*.msp' \) 2>/dev/null | sort)"
     [ -n "$inst" ] || return 1
     printf '%s\n' "$inst"
     return 0
@@ -48554,15 +48684,29 @@ dependencias_del_juego_instalar() {
     local _i _mods
     while IFS= read -r _i; do
         [ -n "$_i" ] && [ -f "$_i" ] || continue
-        _mods="$(dependencia_modificadores "$_i")"
+        # LA ORDEN LA DECIDE dependencia_orden, Y AQUI NO SE SABE NI SE
+        # PREGUNTA SI ES UN .msi. Un .exe se ejecuta el solo con sus
+        # modificadores; un .msi se le pasa a msiexec. Ver dependencia_orden.
+        local -a _ord=() _ordv=()
+        while IFS= read -r _a; do [ -n "$_a" ] && _ord+=("$_a"); done <<EOFDEPO
+$(dependencia_orden "$_i" callado)
+EOFDEPO
+        while IFS= read -r _a; do [ -n "$_a" ] && _ordv+=("$_a"); done <<EOFDEPV
+$(dependencia_orden "$_i" ventana)
+EOFDEPV
         [ "$barra" = 1 ] && progress_set "$(( i * 100 / total ))" \
             "$(basename "$_i")   ($((i+1)) de $total)"
-        say "[+] Dependencia del juego: $(basename "$_i") $_mods"
+        if dependencia_es_msi "$_i"; then
+            say "[+] Dependencia del juego: $(basename "$_i") (Windows Installer, via msiexec)"
+        else
+            say "[+] Dependencia del juego: $(basename "$_i") $(dependencia_modificadores "$_i")"
+        fi
+        log "dependencias: orden -> ${_ord[*]}"
         if ! ( cd "$(dirname "$_i")" 2>/dev/null \
-               && run_in_prefix "$squash" "$gid" "$_i" $_mods ); then
+               && run_in_prefix "$squash" "$gid" "${_ord[@]}" ); then
             say "    No acepto el modo desatendido; se abre su ventana."
             ( cd "$(dirname "$_i")" 2>/dev/null \
-              && run_in_prefix "$squash" "$gid" "$_i" ) \
+              && run_in_prefix "$squash" "$gid" "${_ordv[@]}" ) \
                 || say "AVISO: '$(basename "$_i")' termino con error; se sigue."
         fi
         i=$((i + 1))
@@ -48599,6 +48743,72 @@ dependencias_del_juego_hechas() {
     # 0 si en ESTE prefijo ya se pasaron los instaladores del paquete.
     [ -n "${WINEPREFIX:-}" ] || return 1
     [ -f "$WINEPREFIX/.wp_deps_juego" ]
+}
+
+dependencia_es_msi() {
+    # 0 si este fichero es del formato Windows Installer. $1 = ruta.
+    case "$(printf '%s' "${1:-}" | tr 'A-Z' 'a-z')" in
+        *.msi|*.msp) return 0 ;;
+    esac
+    return 1
+}
+
+dependencia_orden() {
+    # LA ORDEN COMPLETA PARA INSTALAR UNA DEPENDENCIA, UN ARGUMENTO POR LINEA.
+    #
+    # $1 = fichero, $2 = "callado" (por defecto) o "ventana".
+    #
+    # POR QUE ESTO ES UNA FUNCION Y NO DOS if: la misma dependencia se instala
+    # desde DOS sitios -las dependencias del paquete y los instaladores que
+    # declara el .ahk con INSTALAR_UNA_VEZ-, y los dos tenian su propia forma
+    # de lanzarla. Asi que un .msi fallaba en los dos, y arreglar uno habria
+    # dejado el otro igual. Es el fallo que se repite en este proyecto: la
+    # misma pregunta contestada en dos sitios.
+    #
+    # LO DE msiexec VIENE DE SU CODIGO, NO DE MEMORIA (programs/msiexec en las
+    # fuentes de Wine, leido el 28/11):
+    #
+    #   /i <paquete>   instalar. El paquete puede ir pegado o como siguiente
+    #                  argumento; aqui va separado, que es lo documentado.
+    #   /p <parche>    aplicar un parche (.msp).
+    #   /qn            sin ninguna ventana. Wine acepta "q", "qn" y "quiet"
+    #                  como el mismo nivel (INSTALLUILEVEL_NONE).
+    #   /qb            ventana basica con barra, para el segundo intento.
+    #   NOMBRE=valor   cualquier argumento con "=" se le pasa al paquete como
+    #                  propiedad. Asi se pasa REBOOT=ReallySuppress, que es la
+    #                  propiedad estandar de MSI para que el paquete no pida
+    #                  reiniciar.
+    #
+    # Y UNA COSA QUE SE COMPROBO EN SU CODIGO Y NO ES LO QUE UNO ESPERA: el
+    # msiexec de Wine NO entiende "/norestart". No es que lo ignore con un
+    # aviso: los argumentos sin "=" que no son una opcion conocida SE TIRAN en
+    # silencio. Por eso aqui va REBOOT=ReallySuppress y no /norestart, que es
+    # lo que se le pone a un vcredist .exe.
+    local f="${1:-}" modo="${2:-callado}"
+    [ -n "$f" ] || return 1
+    if dependencia_es_msi "$f"; then
+        printf '%s\n' msiexec
+        case "$(printf '%s' "$f" | tr 'A-Z' 'a-z')" in
+            *.msp) printf '%s\n' /p ;;
+            *)     printf '%s\n' /i ;;
+        esac
+        printf '%s\n' "$f"
+        if [ "$modo" = ventana ]; then
+            printf '%s\n' /qb
+        else
+            printf '%s\n' /qn
+        fi
+        printf '%s\n' 'REBOOT=ReallySuppress'
+        return 0
+    fi
+    # Un .exe se ejecuta el solo, con los modificadores que entienda.
+    printf '%s\n' "$f"
+    [ "$modo" = ventana ] && return 0
+    local m
+    for m in $(dependencia_modificadores "$f"); do
+        printf '%s\n' "$m"
+    done
+    return 0
 }
 
 dependencia_modificadores() {
@@ -48893,7 +49103,8 @@ redist_menu() {
             ui_info "Este juego no trae dependencias propias.
 
 Se busca una carpeta 'dependencies', 'redist' o '_CommonRedist'
-con instaladores dentro (DXSETUP, vcredist, .NET, PhysX...)."
+con instaladores dentro: DXSETUP, vcredist, .NET, PhysX... y
+tambien los .msi y .msp que haya en esa carpeta."
             return 0
         fi
         while IFS= read -r _i; do
@@ -50449,6 +50660,27 @@ proton_marcar_prefijo() {
     return 0
 }
 
+overlay_ruta_es_de_windows() {
+    # ¿ESTA CARPETA ES DEL PREFIJO DE WINDOWS, O DEL JUEGO? $1 = ruta.
+    #
+    # Es la pregunta que decide si una marca opaca se puede quitar sola. En el
+    # prefijo la hizo Wine -borra y rehace su propio arbol-, asi que quitarla
+    # es deshacer un daño. En la carpeta del juego podria haber un borrado
+    # intencionado, asi que ahi no se toca y se deja la reparacion manual.
+    #
+    # Estaba escrita dentro de overlay_opacos_avisar, que la usaba solo para
+    # ordenar el aviso. Desde que overlay_opacos_prevenir necesita la misma
+    # respuesta, es una funcion: la misma expresion en dos sitios se
+    # desincroniza sola, y de eso va media historia de este proyecto.
+    #
+    # Lo que entra: lo que Wine crea al hacer un prefijo, y nada mas. No se
+    # ponen "$Recycle.Bin" ni "System Volume Information" -las hace Windows de
+    # verdad, no Wine, asi que en un prefijo no estan-, y ademas escribir ese
+    # "$" en la expresion hacia saltar a la auditoria.
+    printf '%s' "${1:-}" | grep -qiE \
+        '/drive_c/(windows|users|programdata|program files|program files \(x86\)|openxr|vrclient)(/|$)'
+}
+
 overlay_opacos_listar() {
     # Las carpetas del upper marcadas como opacas. $1 = carpeta upper.
     [ -d "$1" ] || return 0
@@ -50493,30 +50725,57 @@ overlay_copiar_encima() {
 }
 
 overlay_opacos_prevenir() {
-    # Quita SOLO las marcas opacas de las carpetas de usuario de Windows.
-    # $1 = carpeta upper.  Se llama ANTES de montar.
+    # Quita las marcas opacas DEL PREFIJO DE WINDOWS. $1 = carpeta upper.
+    # Se llama ANTES de montar.
     #
-    # Esas marcas las crea wineboot al preparar el prefijo: borra y rehace
-    # drive_c/users/<usuario>/... y overlayfs lo interpreta como "esta
-    # carpeta esta completa". A partir de ahi el juego deja de ver lo que
-    # trae su propio archivo ahi dentro (idiomas, configuracion).
+    # Esas marcas las crea wineboot al preparar el prefijo: borra y rehace su
+    # propio arbol, y overlayfs lo interpreta como "esta carpeta esta
+    # completa". A partir de ahi deja de verse lo que trae el archivo ahi
+    # debajo.
     #
-    # POR QUE SOLO AHI: en drive_c/users nunca hay un borrado intencionado
-    # del juego, es Wine rehaciendo el perfil. En el resto del disco si
-    # podria haberlo, asi que ahi no se toca nada y se deja el aviso y la
-    # reparacion manual.
+    # ESTO LLEGABA SOLO A drive_c/users, Y AHI ESTABA EL CASO DEL 08/12.
     #
-    # No se borra nada del usuario: solo el fichero de marca.
-    local upper="$1" d n=0
-    [ -d "$upper/drive_c/users" ] || return 0
+    # El Halo 2 con su prefijo dentro del wsquashfs no arrancaba, y "la segunda
+    # vez ya no arranca" con los runners con los que llegaba a arrancar. Los
+    # registros de Dani lo cuentan en dos lineas, a un cuarto de hora una de
+    # otra:
+    #
+    #   23:55  AVISO: 1 carpeta(s) de la superposicion tapan lo que trae el archivo
+    #   00:09  AVISO: 493 carpeta(s) de la superposicion tapan lo que trae el archivo
+    #
+    # Cada lanzamiento hacia un "wineboot -u" sobre el prefijo del archivo, y
+    # cada wineboot dejaba mas carpetas tapadas: drive_c/windows/temp,
+    # "Program Files (x86)/Common Files/Microsoft Shared"... El prefijo se iba
+    # quedando CIEGO A SUS PROPIOS FICHEROS, los que vienen dentro del
+    # wsquashfs. En carpeta no pasa porque no hay superposicion ni wineboot, y
+    # de ahi el "en carpeta va bien" que no cuadraba con nada.
+    #
+    # Y el razonamiento de la version de antes era bueno, solo estaba aplicado
+    # a una carpeta: "en drive_c/users nunca hay un borrado intencionado del
+    # juego, es Wine rehaciendo el perfil". Eso vale IGUAL para el resto del
+    # prefijo -drive_c/windows, Program Files, ProgramData-: ahi dentro
+    # tampoco borra nadie a proposito, lo rehace Wine. Lo que no se toca es la
+    # carpeta del juego, donde un borrado si puede ser intencionado, y esa
+    # sigue con su aviso y su reparacion manual.
+    #
+    # No se borra nada: solo el fichero de marca.
+    local upper="$1" d n=0 nquedan=0
+    [ -d "${upper:-}" ] || return 0
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        rm -f "$d/.wh..wh..opq" 2>/dev/null && n=$((n+1))
+        if overlay_ruta_es_de_windows "$d"; then
+            rm -f "$d/.wh..wh..opq" 2>/dev/null && n=$((n+1))
+        else
+            nquedan=$((nquedan+1))
+        fi
     done <<EOFOPQ
-$(find "$upper/drive_c/users" -name '.wh..wh..opq' -printf '%h\n' 2>/dev/null)
+$(overlay_opacos_listar "$upper")
 EOFOPQ
-    [ "$n" -gt 0 ] && say "[+] Destapadas $n carpeta(s) de usuario que Wine habia" \
-                   && say "    marcado como completas (el juego ya vera sus ficheros)"
+    if [ "$n" -gt 0 ]; then
+        say "[+] Destapadas $n carpeta(s) del prefijo que Wine habia marcado"
+        say "    como completas (ya vuelve a verse lo que trae el archivo)"
+        log "overlay: quitadas $n marca(s) opacas del prefijo de Windows; quedan $nquedan fuera de el (esas no se tocan solas)"
+    fi
     return 0
 }
 
@@ -50575,18 +50834,30 @@ overlay_opacos_avisar() {
     # son del prefijo de Windows, y todo lo demas que cuelgue de drive_c es
     # del juego. Un archivo viejo con el juego en "Games" tambien encaja,
     # porque "Games" no es una carpeta de Windows.
-    local dentro fuera ndentro
-    # Las que crea Wine al hacer un prefijo, y nada mas. No se ponen aqui
-    # "$Recycle.Bin" ni "System Volume Information": las hace Windows de
-    # verdad, no Wine, asi que en un prefijo no estan. Y escribir ese "$"
-    # dentro de la expresion hacia saltar a la auditoria -que no sabe que va
-    # entre comillas simples- por una carpeta que no existe.
-    local _win_re='/drive_c/(windows|users|programdata|program files|program files \(x86\)|openxr|vrclient)(/|$)'
-    dentro="$(printf '%s\n' "$lista" | grep -F '/drive_c/' | grep -ivE "$_win_re" || true)"
-    fuera="$(printf '%s\n' "$lista" | grep -vF '/drive_c/' || true)"
-    fuera="$(printf '%s\n%s\n' "$fuera" \
-        "$(printf '%s\n' "$lista" | grep -F '/drive_c/' | grep -iE "$_win_re" || true)" \
-        | grep -v '^$' || true)"
+    local dentro fuera ndentro d_
+    # QUE ES DEL PREFIJO Y QUE ES DEL JUEGO lo contesta
+    # overlay_ruta_es_de_windows, que es la misma pregunta que usa
+    # overlay_opacos_prevenir para decidir que marcas puede quitar sola.
+    dentro=""; fuera=""
+    while IFS= read -r d_; do
+        [ -n "$d_" ] || continue
+        case "$d_" in
+            */drive_c/*)
+                if overlay_ruta_es_de_windows "$d_"; then
+                    fuera="$fuera$d_
+"
+                else
+                    dentro="$dentro$d_
+"
+                fi ;;
+            *)  fuera="$fuera$d_
+" ;;
+        esac
+    done <<EOFOPQAV
+$lista
+EOFOPQAV
+    dentro="$(printf '%s' "$dentro" | grep -v '^$' || true)"
+    fuera="$(printf '%s' "$fuera" | grep -v '^$' || true)"
     ndentro="$(printf '%s' "$dentro" | grep -c . || true)"
     say "AVISO: $n carpeta(s) de la superposicion tapan lo que trae el archivo."
     say "       El juego NO vera sus propios ficheros ahi dentro (idiomas,"
@@ -52155,7 +52426,17 @@ instalar_una_vez() {
         IFS="$_ifs"
         [ -n "$ruta" ] && [ -f "$raiz/$ruta" ] || continue
         say "[+] Instalando (una sola vez): $ruta"
-        ( cd "$(dirname "$raiz/$ruta")" && "${RUN_CMD[@]}" "$raiz/$ruta" >> "$LOG_FILE" 2>&1 ) \
+        # LA MISMA ORDEN QUE LAS DEPENDENCIAS DEL PAQUETE, y por el mismo
+        # motivo: aqui tambien puede venir un .msi -lo declara el .ahk- y
+        # ejecutarlo como si fuera un programa no hace nada. Ver
+        # dependencia_orden; antes esto tenia su propia forma de lanzarlo y por
+        # eso el .msi fallaba en los dos sitios a la vez.
+        local -a _iord=()
+        while IFS= read -r _a; do [ -n "$_a" ] && _iord+=("$_a"); done <<EOFIU
+$(dependencia_orden "$raiz/$ruta" callado)
+EOFIU
+        log "instalar_una_vez: orden -> ${_iord[*]}"
+        ( cd "$(dirname "$raiz/$ruta")" && "${RUN_CMD[@]}" "${_iord[@]}" >> "$LOG_FILE" 2>&1 ) \
             || say "AVISO: '$ruta' termino con error; se sigue igualmente."
         IFS=';'
     done
@@ -53849,6 +54130,106 @@ runner_trae_dll() {
     return 1
 }
 
+runner_dll_buscar() {
+    # DONDE TIENE EL RUNNER ESTA DLL. Imprime la ruta, o nada si no la trae.
+    # $1 = carpeta del runner, $2 = nombre, $3 = sabor opcional
+    # (x86_64-windows / i386-windows); sin $3 se busca en TODO el runner.
+    #
+    # Lo hacia el bucle que repone las DLL, con su find escrito ahi dentro. Lo
+    # necesita tambien prefijo_d3d_que_falta, asi que sale: el find de "donde
+    # esta esto en el runner" tiene que dar la misma respuesta a quien lo
+    # repone y a quien comprueba si falta, o pasa lo del 09/12.
+    [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 0
+    if [ -n "${3:-}" ]; then
+        find "$1" -name "$2" -path "*$3*" 2>/dev/null | head -n1
+    else
+        find "$1" -name "$2" 2>/dev/null | head -n1
+    fi
+}
+
+prefijo_d3d_que_falta() {
+    # QUE DLL DE DIRECT3D NO TIENE USABLES ESTE PREFIJO. Vacio = ninguna.
+    #
+    # "-e" es a proposito y es la clave de todo: -e SIGUE el enlace, asi que un
+    # enlace colgando -que es justo lo que trae un prefijo de Batocera llegado
+    # de otra maquina, apuntando a /usr/wine/... o /userdata/...- da FALSO. O
+    # sea que esta misma pregunta distingue "el prefijo esta entero" de "el
+    # prefijo trae enlaces a la nada", que es lo unico que hay que saber para
+    # decidir si hay que repararlo.
+    #
+    # Estaba escrita al final de bundled_prefix_prepare, para el aviso de "el
+    # prefix incluido sigue sin...". Ahora se pregunta TAMBIEN antes, y por eso
+    # es una funcion: la misma lista en dos sitios se desincroniza sola.
+    #
+    # $1 = carpeta del runner, OPCIONAL. Con ella, solo se cuentan las DLL que
+    # EL RUNNER PODRIA PONER; sin ella, todas las que no estan.
+    #
+    # ESA DISTINCION ES EL CASO DEL 09/12, y costo tres minutos por partida.
+    # Con el Halo 2 arrancando ya bien, un tester dijo que tardaba "3-4 minutos
+    # ahi actualizando el prefijo", cada vez. El registro lo cuenta en tres
+    # lineas:
+    #
+    #   16:57:19  hay que repararlo (enlaces rotos=0, unidades rotas=0,
+    #                                falta: libvkd3d-utils-1.dll ...(32bit))
+    #   17:00:19  wineboot -u termino con rc=124 en 180s
+    #   17:00:19  AVISO: el prefix incluido sigue sin: libvkd3d-utils-1.dll ...
+    #
+    # O sea: nada roto, UNA sola DLL en falta, tres minutos de reparacion, y al
+    # acabar LA MISMA DLL SIGUE FALTANDO. Porque GE-Proton9-25 no la trae -usa
+    # vkd3d-proton, que es d3d12.dll, no la libvkd3d de Wine-, y el bucle que
+    # repone ya lo sabia: "sin candidato del tamaño que toca, mejor no poner
+    # nada", y se la salta en silencio.
+    #
+    # Asi que el prefijo NUNCA podia declararse sano: se reparaba en cada
+    # lanzamiento para no conseguir nada. Y la marca .wp_bundled_ready, que
+    # cuelga de esta misma lista, tampoco se escribia nunca.
+    #
+    # LA REGLA: una DLL que el runner no tiene NO ES UN PREFIJO ROTO. Es un
+    # runner que no la trae. Ninguna reparacion la va a poner, asi que pedirla
+    # es pedir un trabajo que no puede salir bien. Antes esto solo producia un
+    # aviso cosmetico y daba igual; desde que la misma lista DECIDE si hay que
+    # reparar, un aviso cosmetico se convirtio en tres minutos. Eso lo
+    # introduje yo el 08/12: ascender un aviso a decision sin revisar de que
+    # estaba hecho el aviso.
+    local rdir="${1:-}" falta="" lib
+    for lib in dxgi.dll d3d9.dll d3d11.dll wined3d.dll libvkd3d-utils-1.dll \
+               libvkd3d-1.dll libvkd3d-shader-1.dll d3dcompiler_47.dll \
+               opengl32.dll wineopenxr.dll; do
+        [ -e "$WINEPREFIX/drive_c/windows/system32/$lib" ] && continue
+        # El find solo se hace con las que faltan, que son pocas o ninguna:
+        # en un prefijo sano esto no mira el runner ni una vez.
+        [ -n "$rdir" ] && [ -z "$(runner_dll_buscar "$rdir" "$lib")" ] && continue
+        falta="$falta $lib"
+    done
+    if [ -d "$WINEPREFIX/drive_c/windows/syswow64" ]; then
+        for lib in dxgi.dll d3d9.dll wined3d.dll libvkd3d-utils-1.dll; do
+            [ -e "$WINEPREFIX/drive_c/windows/syswow64/$lib" ] && continue
+            [ -n "$rdir" ] && [ -z "$(runner_dll_buscar "$rdir" "$lib" i386-windows)" ] && continue
+            falta="$falta $lib(32bit)"
+        done
+    fi
+    printf '%s' "$falta"
+}
+
+prefijo_hay_que_reparar() {
+    # ¿HAY QUE REPARAR ESTE PREFIJO? $1 = enlaces rotos que se han quitado,
+    # $2 = unidades de dosdevices rotas quitadas, $3 = DLL de Direct3D que
+    # faltan (lo que devuelve prefijo_d3d_que_falta). 0 = si, 1 = no.
+    #
+    # Es tres preguntas y ninguna es "de donde viene este prefijo", porque eso
+    # habria que adivinarlo. Se mira el DAÑO, no la procedencia: si no se ha
+    # quitado nada roto y no falta ninguna DLL, no hay nada que arreglar.
+    #
+    # Y es una funcion, y no un "if" dentro de bundled_prefix_prepare, para
+    # que se pueda EJECUTAR en el banco. La leccion del .bat del 29/11: una
+    # comprobacion que solo lee el texto del script no prueba que la decision
+    # se tome bien, y esta decision es la que arregla el caso del 08/12.
+    [ "${1:-0}" != 0 ] && return 0
+    [ "${2:-0}" != 0 ] && return 0
+    [ -n "${3:-}" ] && return 0
+    return 1
+}
+
 bundled_prefix_prepare() {
     # Los prefijos que vienen dentro de un wsquashfs de Batocera traen DXVK (y
     # a veces otras DLLs) instalado como ENLACES SIMBOLICOS a rutas del propio
@@ -54221,22 +54602,139 @@ bundled_prefix_prepare() {
 
     [ -f "$WINEPREFIX/.wp_bundled_ready" ] && return 0
 
+    # ¿HAY ALGO QUE REPARAR? SI NO, NO SE TOCA NADA.
+    #
+    # ESTO ES LO QUE DE VERDAD FALTABA, y lo dijo Dani en una frase: "en modo
+    # carpeta va bien, con lo que deberia ir igual en wsquashfs, con su
+    # prefijo". Tiene razon, y la diferencia no era el montaje: era que el
+    # camino del archivo HACE un trabajo que el de carpeta no hace.
+    #
+    # El registro del Halo 2 lo deja ver entero. En carpeta:
+    #
+    #   Revisando el prefijo del juego...
+    #   version en version: 1739155588 GE-Proton9-25
+    #   [+] Prefijo: ya marcado como 'GE-Proton9-25' (al dia)
+    #
+    # y a jugar. Desde el archivo, con EL MISMO PREFIJO -el que acaba de salir
+    # de prefixes/ al empaquetar "con su prefijo"-, se entraba aqui y se le
+    # hacia un wineboot y una reinstalacion de DXVK encima.
+    #
+    # Y ESE TRABAJO NO ES PARA ESTE PREFIJO. Esta funcion existe para un
+    # prefijo de Batocera traido de otra maquina, donde DXVK esta puesto como
+    # ENLACES a rutas que aqui no existen: Wine ve que el fichero "existe",
+    # no puede cargarlo, y el juego muere con "Library dxgi.dll not found".
+    # Un prefijo hecho por Proton en ESTA maquina no tiene nada de eso. Se le
+    # estaba aplicando la cura de una enfermedad que no tiene.
+    #
+    # La pregunta no es "de donde viene este prefijo" -eso habria que
+    # adivinarlo- sino "le falta algo": no se ha quitado ningun enlace roto
+    # ($n), ninguna unidad rota ($ndd), y las DLL de Direct3D estan todas
+    # usables. Si las tres respuestas son que no, no hay nada que reparar y se
+    # hace lo mismo que en carpeta: NADA. Es la misma idea con la que se
+    # arreglo prefijo_hacer_portable -"aqui solo se quita lo ROTO"- aplicada a
+    # la otra mitad de la funcion.
+    #
+    # Y de paso desaparece el cuelgue por el unico camino que no puede fallar:
+    # el wineboot que se quedaba esperando no es que termine antes, es que ya
+    # no se hace.
+    # LO QUE DECIDE ES LO REPARABLE, no todo lo que no esta: pedir una DLL que
+    # el runner no trae es pedir un trabajo que no puede salir bien, y eso
+    # costaba tres minutos por partida (ver prefijo_d3d_que_falta).
+    local _reparar=1 _falta_antes _falta_todo
+    _falta_antes="$(prefijo_d3d_que_falta "$rdir")"
+    _falta_todo="$(prefijo_d3d_que_falta)"
+    if [ "$_falta_antes" != "$_falta_todo" ]; then
+        log "bundled_prefix_prepare: falta:${_falta_todo:- nada}, pero el runner solo podria poner:${_falta_antes:- nada}; el resto no lo trae y no cuenta como prefijo roto"
+    fi
+    if ! prefijo_hay_que_reparar "${n:-0}" "${ndd:-0}" "$_falta_antes"; then
+        _reparar=0
+        say "[+] El prefijo del archivo esta entero: no hay que prepararlo"
+        say "    (ningun enlace roto y todas sus DLL de Direct3D en su sitio,"
+        say "     igual que cuando el juego va en carpeta)"
+        log "bundled_prefix_prepare: nada roto y ninguna DLL de Direct3D ausente; no se hace wineboot ni se reinstala DXVK, como en carpeta"
+    else
+        log "bundled_prefix_prepare: hay que repararlo (enlaces rotos=${n:-0}, unidades rotas=${ndd:-0}, falta:${_falta_antes:- nada})"
+    fi
+
     # 2) wineboot para que Wine reponga sus propias DLLs (d3d9/d3d11/dxgi...)
-    local wbin; wbin="$(runner_wine_bin "$rdir" 2>/dev/null)"
-    if [ -n "$wbin" ] && [ -x "$wbin" ]; then
-        loading_say "Actualizando el prefijo del juego..."
+    #
+    # ESTO ERA EL CUELGUE INFINITO DEL 08/12, y eran dos lineas:
+    #
+    #     "$wbin" wineboot -u >> "$LOG_FILE" 2>&1
+    #     [ -x "$wsrv" ] && "$wsrv" -w 2>/dev/null
+    #
+    # Las dos esperan para siempre si nadie las para -el porque esta escrito
+    # entero en prefijo_wineboot_acotado-, no habia plazo en ninguna, y como
+    # la marca .wp_bundled_ready se escribe al final, el cuelgue se repetia en
+    # CADA lanzamiento. De ahi "se queda cargando el prefijo infinitamente".
+    #
+    # El mismo fallo se habia arreglado el 20/11 en prefijo_wine_reparar y
+    # este camino se quedo sin arreglar porque el arreglo estaba escrito
+    # DENTRO de esa funcion. Ahora los dos llaman al mismo sitio.
+    #
+    # Y OJO CON ALGO QUE EL CASO DE DANI DEJA CLARO: este wineboot NO ES
+    # IMPRESCINDIBLE. El mismo juego, con el mismo prefijo, arranca en carpeta
+    # -donde este camino no se recorre y no hay ningun wineboot-, y justo
+    # debajo se reponen a mano las DLL de Direct3D y las de Wine desde el
+    # runner, que es la parte que de verdad hacia falta. Asi que si se pasa
+    # del plazo se avisa y se sigue, que es mejor que no arrancar.
+    # UN wineboot QUE NO TERMINA EN ESTE PREFIJO SE PAGA UNA VEZ, NO SIEMPRE.
+    #
+    # Con el plazo puesto, un prefijo cuyo wineboot se cuelga costaba el plazo
+    # entero EN CADA PARTIDA: al agotarse no se escribe la marca de listo -y
+    # eso esta bien, un prefijo a medias no se da por bueno-, asi que se
+    # reintentaba siempre. Son 30 s de impuesto por partida para siempre.
+    #
+    # Asi que se apunta el hecho medido: "en este prefijo el wineboot no
+    # termina". Y OJO CON LA DIFERENCIA, que es la regla del 20/11 y no se
+    # salta: esto NO dice "el prefijo esta listo". El resto de la reparacion
+    # -reponer las DLL del runner, el aviso de lo que falta- se sigue haciendo
+    # en cada lanzamiento. Lo unico que no se repite es la espera que ya se
+    # midio y se sabe que no lleva a ningun sitio.
+    local _marca_wb_falla="$WINEPREFIX/.wp_wineboot_no_termina"
+    local wbin _rc_wb=0
+    wbin="$(runner_wine_bin "$rdir" 2>/dev/null)"
+    if [ "$_reparar" = 1 ] && [ -f "$_marca_wb_falla" ]; then
+        say "[i] El wineboot de este prefijo ya se probo y no termina:"
+        say "    se salta y se va directo a reponer las librerias."
+        log "bundled_prefix_prepare: hay .wp_wineboot_no_termina; no se reintenta el wineboot (se midio que agota el plazo)"
+    elif [ "$_reparar" = 1 ] && [ -n "$wbin" ] && [ -x "$wbin" ]; then
+        loading_say "Actualizando el prefijo del juego (hasta ${WP_WINEBOOT_TIMEOUT:-30}s)..."
         say "[+] Actualizando el prefix incluido (wineboot)..."
-        "$wbin" wineboot -u >> "$LOG_FILE" 2>&1
-        local wsrv; wsrv="$(dirname "$wbin")/wineserver"
-        [ -x "$wsrv" ] && "$wsrv" -w 2>/dev/null
+        prefijo_wineboot_acotado "$wbin" "$rdir" "${RUNNER_KIND:-}" \
+            bundled_prefix_prepare || _rc_wb=$?
+        case "$_rc_wb" in
+            124)
+                # Se apunta para no volver a pagar la espera (ver arriba).
+                : > "$_marca_wb_falla" 2>/dev/null
+                say "AVISO: actualizar el prefijo del archivo se paso del plazo"
+                say "       (${WP_WINEBOOT_TIMEOUT:-30}s) y se corto. El juego sigue adelante con"
+                say "       las DLL que se reponen a continuacion."
+                say "       Suele ser un proceso de Wine que el propio prefijo deja"
+                say "       vivo (sus claves Run o su carpeta de Inicio). Si el juego"
+                say "       va bien asi, no hay nada mas que hacer: no se vuelve a"
+                say "       intentar en este prefijo." ;;
+            71)
+                say "AVISO: no hay 'timeout' en el sistema, asi que el prefijo del"
+                say "       archivo no se actualiza con wineboot. Instala coreutils"
+                say "       si este juego da problemas de DLL." ;;
+        esac
     fi
 
     # 2b) Reinstalar DXVK desde el propio runner (es lo que hace Batocera al
     #     lanzar). Si el runner no lo trae, Wine tirara de WineD3D.
+    #
+    # Y VA DETRAS DEL MISMO "¿hay algo que reparar?", porque este bloque es el
+    # unico que PISA ficheros que ya funcionan: copia con "cp -f" encima, sin
+    # mirar si lo que hay esta bien. En un prefijo que trae enlaces a la nada
+    # eso es el arreglo; en uno que hizo Proton en esta maquina es cambiarle
+    # un DXVK que funciona por otro. El bucle de mas abajo -las DLL de Wine-
+    # no necesita guardia: ya salta las que estan ([ -e ] && continue), asi
+    # que solo añade las que faltan, y eso siempre viene bien.
     local dxvk64="" dxvk32=""
     dxvk64="$(runner_dxvk_dir "$rdir")" || dxvk64=""
     dxvk32="$(runner_dxvk_dir "$rdir" 32)" || dxvk32=""
-    if [ -n "$dxvk64" ]; then
+    if [ "$_reparar" = 1 ] && [ -n "$dxvk64" ]; then
         # ddraw.dll (D7VK) y d3d8.dll (d8vk) VAN EN ESTA LISTA, y faltaban.
         #
         # GE-Proton los trae de serie desde hace tiempo -d8vk entro en la 8-24-
@@ -54293,7 +54791,7 @@ bundled_prefix_prepare() {
                     libvkd3d-shader-1.dll d3dcompiler_47.dll opengl32.dll \
                     wineopenxr.dll; do
             [ -e "$destdir/$wlib" ] && continue
-            wsrc="$(find "$rdir" -name "$wlib" -path "*$origdir*" 2>/dev/null | head -n1)"
+            wsrc="$(runner_dll_buscar "$rdir" "$wlib" "$origdir")"
             # sin candidato del tamaño que toca, mejor no poner nada: una DLL
             # de 64 en syswow64 no carga y confunde mas que ayudar
             [ -f "$wsrc" ] || continue
@@ -54317,22 +54815,28 @@ bundled_prefix_prepare() {
     # eso: d3dcompiler_47 es el compilador de shaders, sin el no se puede
     # compilar ni un .fx. El juego no dice "me falta el compilador", dice "no
     # encuentro efectos", que es un sintoma que apunta a otro sitio.
-    local miss="" lib
-    for lib in dxgi.dll d3d9.dll d3d11.dll wined3d.dll libvkd3d-utils-1.dll \
-               libvkd3d-1.dll libvkd3d-shader-1.dll d3dcompiler_47.dll \
-               opengl32.dll wineopenxr.dll; do
-        [ -e "$WINEPREFIX/drive_c/windows/system32/$lib" ] || miss="$miss $lib"
-    done
-    if [ -d "$WINEPREFIX/drive_c/windows/syswow64" ]; then
-        for lib in dxgi.dll d3d9.dll wined3d.dll libvkd3d-utils-1.dll; do
-            [ -e "$WINEPREFIX/drive_c/windows/syswow64/$lib" ] \
-                || miss="$miss $lib(32bit)"
-        done
-    fi
-    if [ -n "$miss" ]; then
-        say "AVISO: el prefix incluido sigue sin:$miss"
-        say "       Prueba con prefijo 'propio' o instala DXVK desde el menu"
-        say "       'Instalar librerias' del menu principal."
+    # DOS LISTAS: lo que no esta, y lo que una reparacion podria poner. La
+    # primera se avisa -es informacion-, pero la que decide si el prefijo se
+    # marca como listo es la SEGUNDA. Mezclarlas es lo que hacia que la marca
+    # no se escribiera nunca y se reparara en cada lanzamiento.
+    local miss misstodo
+    miss="$(prefijo_d3d_que_falta "$rdir")"
+    misstodo="$(prefijo_d3d_que_falta)"
+    if [ -n "$misstodo" ]; then
+        say "AVISO: el prefix incluido sigue sin:$misstodo"
+        if [ -n "$miss" ]; then
+            say "       Prueba con prefijo 'propio' o instala DXVK desde el menu"
+            say "       'Instalar librerias' del menu principal."
+        else
+            # NINGUNA REPARACION LAS VA A PONER: no las trae el runner. Decir
+            # "instala DXVK" aqui es mandar a alguien a dar vueltas, que es lo
+            # que paso el 09/12: el aviso salia despues de tres minutos de
+            # reparacion y nombraba justo lo que la reparacion no podia poner.
+            say "       ...pero ninguna de esas la trae $(basename "$rdir"),"
+            say "       asi que no hay reparacion que las ponga: no se vuelve a"
+            say "       intentar. Si el juego va bien, no hay nada que hacer."
+            log "bundled_prefix_prepare: el runner no trae$misstodo; no se cuenta como prefijo roto"
+        fi
         # El compilador de shaders se nombra aparte: su falta no se parece a
         # nada. El juego arranca y se ve bien, pero ReShade (y cualquier cosa
         # que compile shaders en caliente) dice que no encuentra sus efectos.
@@ -54343,6 +54847,16 @@ bundled_prefix_prepare() {
                 say "       efectos aunque esten todos ahi. Instalalo en"
                 say "       Herramientas del prefijo -> Instalar librerias." ;;
         esac
+    fi
+    if [ -n "$miss" ]; then
+        # FALTA ALGO QUE SI SE PODIA PONER: no se marca listo, se reintenta.
+        log "bundled_prefix_prepare: sin marca de listo, siguen faltando:$miss" WARN
+    elif [ "$_rc_wb" = 124 ]; then
+        # SIN MARCA SI EL wineboot NO TERMINO. No se da por preparado un
+        # prefijo a medias: la proxima vez se vuelve a intentar -con su plazo,
+        # que ahora lo hay- en vez de dar el trabajo por hecho. Es la misma
+        # regla que en prefijo_wine_reparar, y por el mismo motivo.
+        log "bundled_prefix_prepare: sin marca de listo, el wineboot no termino" WARN
     else
         touch "$WINEPREFIX/.wp_bundled_ready" 2>/dev/null
     fi
@@ -59705,9 +60219,23 @@ install_exe_silent_wine() {
         run_with_progress "Instalando '$name' sin intervencion (puede tardar varios minutos)..." \
             "${RUN_CMD[@]}" "$(win_path "$inst")" "$sw" /SUPPRESSMSGBOXES /NORESTART /SP- /NOICONS \
             "/DIR=$(win_path "$dest")" || true
-        local wsrv i
+        # ESPERAR AL wineserver, PERO CON PLAZO.
+        #
+        # "wineserver -w" espera hasta que el wineserver termina, y el
+        # wineserver no termina mientras le quede un proceso vivo. Aqui hay que
+        # ESPERAR -no cerrar: el instalador acaba de escribir y cerrarle el
+        # prefijo a la fuerza dejaria la instalacion a medias-, pero un
+        # instalador que se deja algo abierto colgaba esto para siempre. Es la
+        # tercera copia de la misma espera sin plazo que colgo el prefijo
+        # incluido el 08/12; aqui basta con acotarla.
+        local wsrv i _tmo_ws=""
         wsrv="$(dirname "$(runner_wine_bin "$rdir")" 2>/dev/null)/wineserver"
-        [ -x "$wsrv" ] && "$wsrv" -w 2>/dev/null
+        command -v timeout >/dev/null 2>&1 \
+            && _tmo_ws="timeout -k 5 ${WP_WINESERVER_TIMEOUT:-20}"
+        if [ -x "$wsrv" ]; then
+            $_tmo_ws "$wsrv" -w 2>/dev/null \
+                || log "[GOG] el wineserver no se fue en ${WP_WINESERVER_TIMEOUT:-20}s; se sigue" WARN
+        fi
         for i in 1 2 3; do
             proceso_vivo 'wineserver' || break
             sleep 1
@@ -74488,10 +75016,73 @@ stats_record() {
 run_args_for() {
     # Devuelve los argumentos con que hay que lanzar un fichero: los .exe van
     # directos, pero un .bat/.cmd necesita el interprete de comandos de
-    # Windows (cmd /c), o Wine no sabe que hacer con el.
+    # Windows (cmd.exe /c), o Wine no sabe que hacer con el.
+    #
+    # ===================================================================
+    # POR QUE "cmd.exe" Y NO "cmd": LA EXTENSION DECIDE QUE API USA PROTON
+    # ===================================================================
+    #
+    # Lo propuso un tester (29/11) con un caso reproducido: un .bat que no
+    # arrancaba por WProton con umu y Proton, y que SI arrancaba lanzandolo a
+    # mano con "cmd.exe /c". Cambio esa palabra en una copia y funciono.
+    #
+    # No es cosmetico, y la causa esta en el codigo de Proton, no en Wine.
+    # Leido el 29/11 en steam_helper/steam.cpp de ValveSoftware/Proton
+    # (rama proton_9.0):
+    #
+    #   1) El verbo "run" de Proton NO ejecuta lo que le pasas. Monta:
+    #
+    #        wine64 c:\windows\system32\steam.exe <lo que le pasaste>
+    #
+    #      o sea que quien decide como arrancarlo es su steam.exe, no Wine.
+    #
+    #   2) Ese steam.exe pregunta a should_use_shell_execute(), y esa funcion
+    #      mira UNA sola cosa: si el nombre del programa ACABA EN ".exe".
+    #      Retrocede cuatro caracteres desde el final del primer argumento y
+    #      los compara con ".exe", sin distinguir mayusculas. No mira .bat, ni
+    #      .cmd, ni .lnk: cualquier otra cosa se va por ShellExecute.
+    #
+    #   3) Y justo despues:   *should_await = !use_shell_execute;
+    #
+    # Asi que con "cmd" pasan DOS cosas, y la segunda es la que de verdad nos
+    # rompia:
+    #
+    #   - Se lanza con ShellExecuteW, que no busca el programa como lo busca
+    #     CreateProcess: va por las asociaciones del shell. Si no lo resuelve,
+    #     devuelve menos de 32 y NO ARRANCA NADA.
+    #   - Y ADEMAS no se espera al hijo: should_await queda en FALSE,
+    #     run_process devuelve INVALID_HANDLE_VALUE, nadie llama a
+    #     WaitForSingleObject y el codigo de salida se queda en 0. O sea que
+    #     Proton vuelve EN EL ACTO diciendo "todo bien", aunque el juego acabe
+    #     de empezar.
+    #
+    # Eso ultimo explica el sintoma tal y como lo vemos aqui: "el lanzador
+    # salio con codigo 0" a los pocos segundos y el juego cerrandose, porque
+    # cuando el lanzamiento vuelve nosotros cerramos la partida -desmontar,
+    # cerrar los procesos del prefijo- y nos llevamos por delante al juego que
+    # acababa de arrancar por detras.
+    #
+    # Con "cmd.exe" acaba en .exe, asi que steam.exe usa CreateProcessW con la
+    # linea entera, should_await queda en TRUE, su main() espera al proceso con
+    # WaitForMultipleObjects y devuelve el codigo de salida de verdad.
+    #
+    # QUE PASA CON EL RUNNER DE WINE PELADO (sin Proton): nada, los dos
+    # nombres valen. Ahi no hay steam.exe en medio: el cargador de wine llama
+    # a CreateProcessW y la resolucion la hace find_exe_file() de
+    # dlls/kernelbase/process.c, que busca con
+    #
+    #     SearchPathW( load_path, name, L".exe", ... )
+    #
+    # o sea que a "cmd" le prueba ".exe" solo. "cmd.exe" cae en la MISMA
+    # busqueda con el nombre ya completo. No hay un camino en el que "cmd"
+    # llegue donde "cmd.exe" no llega.
+    #
+    # LO QUE NO CAMBIA: el segundo argumento. A cmd.exe hay que darle la ruta
+    # del .bat en formato Windows; una ruta de Linux la tomaria por una opcion.
+    # De eso se encarga quien llama, que pasa EXE_WIN cuando la tiene.
     local f="$1"
     case "$(printf '%s' "$f" | tr 'A-Z' 'a-z')" in
-        *.bat|*.cmd) printf 'cmd\n/c\n%s\n' "$f" ;;
+        *.bat|*.cmd) printf 'cmd.exe\n/c\n%s\n' "$f" ;;
         *)           printf '%s\n' "$f" ;;
     esac
 }
