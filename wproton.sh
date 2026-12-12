@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.35"
+WPROTON_VERSION="2.36"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -966,7 +966,7 @@ LANG_DIR="$BASE_DIR/lang"
 # La linea LANG_EN_VERSION la escribe el build aqui, con el hash del
 # contenido de la tabla. Va en linea propia porque asi son todos los
 # marcadores de este fichero, y porque auditoria_final.py los cuenta asi.
-LANG_EN_VERSION="3c19b6cd28bd"
+LANG_EN_VERSION="8e2ba81b8dd6"
 
 write_lang_en() {
     # El ingles viaja DENTRO de wproton.sh y se escribe en lang/en.json si
@@ -1027,6 +1027,8 @@ write_lang_en() {
  "Añadir lo que falte (conserva lo tuyo)": "Add what's missing (keeps yours)",
  "Añadir otra carpeta...": "Add another folder...",
  "Añadir un juego (zip, rar, exe o carpeta)": "Add a game (zip, rar, exe or folder)",
+ "Añadir varios juegos a Steam - %s juego(s) (X marca, A continua)": "Add several games to Steam - %s game(s) (X marks, A continues)",
+ "Añadir varios juegos a Steam de una vez": "Add several games to Steam at once",
  "Año": "Year",
  "BORRAR": "DELETE",
  "BUSCANDO: %s": "SEARCHING: %s",
@@ -1191,6 +1193,8 @@ write_lang_en() {
  "NTsync (sincronizacion por kernel)": "NTsync (kernel synchronization)",
  "Ninguno": "None",
  "No": "No",
+ "No has marcado ningún juego.": "You have not marked any game.",
+ "No hay juegos en las carpetas de juegos.": "There are no games in the game folders.",
  "No montar nada": "Do not mount anything",
  "Nombre del perfil de LiquidFrames (vacio = el que elija solo)": "LiquidFrames profile name (empty = whichever it picks)",
  "Normal": "Normal",
@@ -1280,7 +1284,7 @@ write_lang_en() {
  "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)": "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)",
  "WineD3D (sin Vulkan)": "WineD3D (no Vulkan)",
  "Xbox": "Xbox",
- "__version__": "3c19b6cd28bd",
+ "__version__": "8e2ba81b8dd6",
  "aceptar": "accept",
  "arcade - synthwave con efecto CRT": "arcade - synthwave with CRT effect",
  "auto (autorun.cmd / escaneo)": "auto (autorun.cmd / scan)",
@@ -5708,39 +5712,150 @@ steam_arte_descargar() {
     return 0
 }
 
+steam_se_puede_tocar() {
+    # ¿SE PUEDE ESCRIBIR EN LOS ACCESOS DIRECTOS DE STEAM AHORA MISMO?
+    # Imprime el error y devuelve 1 si no.
+    #
+    # En el modo Juego de SteamOS la sesion ES Steam: para escribir
+    # shortcuts.vdf hay que cerrarlo, y cerrarlo tumbaria la sesion entera del
+    # usuario. Lo preguntan los TRES caminos que escriben ahi -un juego, varios
+    # juegos y WProton mismo-, asi que se contesta en un sitio. Antes estaba
+    # escrito dos veces con dos textos distintos, y con el tercero ya serian
+    # tres: asi es como crece la bola de nieve en este proyecto.
+    [ "${IS_GAMESCOPE:-0}" = 1 ] || return 0
+    ui_error "Esto no se puede hacer desde el modo Juego.
+
+La sesión que estás usando ES Steam: para escribir el acceso
+directo habría que cerrarlo, y eso cerraría tu sesión.
+
+Cambia al modo Escritorio y vuelve a intentarlo."
+    return 1
+}
+
+steam_pausar() {
+    # CIERRA STEAM, PREGUNTANDO PRIMERO. $1 = texto de la pregunta.
+    # Devuelve 1 si no se puede seguir (dijo no, o no se pudo cerrar).
+    # Pone WP_STEAM_REABRIR=1 si al terminar hay que volver a abrirlo.
+    #
+    # POR QUE HAY QUE CERRARLO: Steam REESCRIBE sus accesos directos al salir,
+    # asi que lo que escribamos con Steam abierto se pierde en cuanto el
+    # usuario lo cierra. No es que no se pueda escribir: es que no sirve.
+    WP_STEAM_REABRIR=0
+    steam_esta_abierto || return 0
+    ui_ask "$1" || return 1
+    steam_cerrar || {
+        ui_error "No se pudo cerrar Steam. Ciérralo a mano y reintenta."
+        return 1; }
+    WP_STEAM_REABRIR=1
+    return 0
+}
+
+steam_reanudar() {
+    # Vuelve a abrir Steam si lo cerramos nosotros. Se llama SIEMPRE al
+    # terminar, salga bien o mal: dejar a alguien sin Steam porque la
+    # escritura fallo es peor que el fallo.
+    [ "${WP_STEAM_REABRIR:-0}" = 1 ] || return 0
+    WP_STEAM_REABRIR=0
+    steam_abrir
+}
+
+steam_vdf_respaldar() {
+    # Copia de seguridad de shortcuts.vdf. $1 = ruta del vdf.
+    #
+    # VA FUERA DE LA ESCRITURA A PROPOSITO, y esto importa al añadir VARIOS:
+    # si el respaldo se hiciera dentro de cada juego, la "copia previa" del
+    # tercero seria el fichero con los dos primeros ya dentro, o sea que no
+    # serviria para deshacer nada. Se hace UNA vez antes de empezar.
+    [ -f "${1:-}" ] || return 0
+    cp -f "$1" "$1.wproton.bak" 2>/dev/null || return 1
+    return 0
+}
+
+steam_juego_escribir() {
+    # ESCRIBE UN JUEGO EN LOS ACCESOS DIRECTOS DE STEAM Y LE PONE EL ARTE.
+    # $1 = ruta del juego, $2 = gid, $3 = carpeta de config de Steam.
+    #
+    # NO TOCA STEAM: no pregunta, no lo cierra y no lo abre, y no respalda el
+    # vdf. De eso se encarga quien la llama, que puede estar añadiendo uno o
+    # cuarenta. Por eso esta aparte: si la añadida de varios se montara su
+    # propia copia de esto, cualquier arreglo del arte o del nombre valdria
+    # para uno de los dos caminos y no para el otro, que es exactamente como
+    # se ha roto este proyecto una y otra vez.
+    #
+    # Deja dicho que paso, para que el aviso lo cuente quien llama:
+    #   WP_STEAM_ULT_NOMBRE  el nombre con el que entro en Steam
+    #   WP_STEAM_ULT_ARTE    1 si el arte se trajo de SteamGridDB
+    local game="$1" gid="$2" cfg="$3"
+    WP_STEAM_ULT_NOMBRE=""; WP_STEAM_ULT_ARTE=0
+    write_steam_add
+    local SELF; SELF="$(readlink -f "$0")"
+    local vdf="$cfg/shortcuts.vdf"
+    local name; name="$(basename "$game")"; name="${name%.*}"
+    name="$(printf '%s' "$name" | tr '_' ' ')"
+    WP_STEAM_ULT_NOMBRE="$name"
+    local icon=""; icon="$(cover_for "$gid")" || icon=""
+    "$PY_BIN" "$STEAM_ADD_PY" "$vdf" "$name" "$SELF" "$(dirname "$SELF")"         "\"$(readlink -f "$game")\"" "$icon" >> "$LOG_FILE" 2>&1 || return 1
+    # EL ARTE DE LA FICHA, EN ESTE ORDEN:
+    #   1) lo que falte, descargado de SteamGridDB (y guardado tambien en
+    #      las carpetas de WProton, que sirve para su propia biblioteca)
+    #   2) copiar a Steam todo lo que haya, lo de antes y lo nuevo
+    #
+    # Primero descargar y luego copiar, no al reves: al reves se copiaba
+    # el hueco vacio y lo descargado no llegaba a Steam hasta la siguiente
+    # vez. El fondo y el logotipo los pone el propio paso 1, que son solo
+    # de Steam y no tienen sitio en las carpetas de WProton.
+    local _appid _gid
+    _appid="$(grep -o 'appid=[0-9]*' "$LOG_FILE" | tail -n1 | cut -d= -f2)"
+    _gid="$(game_id "$game")"
+    if [ -n "$_appid" ]; then
+        steam_arte_descargar "$(dirname "$vdf")" "$_appid" "$_gid" "$name" \
+            && WP_STEAM_ULT_ARTE=1
+        steam_arte_juego "$(dirname "$vdf")" "$_appid" "$_gid"
+    fi
+    log "Steam: '$name' escrito en shortcuts.vdf (appid ${_appid:-?}, arte de SteamGridDB: $WP_STEAM_ULT_ARTE)"
+    return 0
+}
+
+steam_nota_arte() {
+    # EL AVISO DICE QUE PASO CON LAS CARATULAS.
+    #
+    # Si no hay clave de SteamGridDB, el juego entra igual pero con un cuadro
+    # gris: hay que decir POR QUE y donde se arregla, no dejar al usuario
+    # mirando un hueco sin saber si fallo algo. $1 = 1 si se trajo arte.
+    if [ "${1:-0}" = 1 ]; then
+        printf '%s' "Las carátulas se han traido de SteamGridDB."
+    elif [ -z "$(sgdb_key_leer)" ]; then
+        printf '%s' "Sin carátulas nuevas: no hay API key de SteamGridDB.
+Se pone en Biblioteca y preferencias -> Descargar carátulas."
+    else
+        printf '%s' "SteamGridDB no tenia carátulas para este juego.
+Puedes poner una a mano en Ajustes del juego -> Carátula."
+    fi
+}
+
 anadir_wproton_a_steam() {
     # Añade el propio WProton a Steam como juego no-Steam, con sus imagenes.
     # Asi se puede entrar en la biblioteca desde el modo Juego sin salir al
     # escritorio.
-    if [ "${IS_GAMESCOPE:-0}" = 1 ]; then
-        ui_error "Esto solo se puede hacer desde el modo Escritorio.
-
-En el modo Juego, la sesion ES Steam y habria que cerrarlo."
-        return 1
-    fi
+    steam_se_puede_tocar || return 1
     local cfg; cfg="$(find_steam_userdata_config)"
     [ -n "$cfg" ] || { ui_error "No se encontro la carpeta de Steam"; return 1; }
     local self; self="$(readlink -f "$0")"
-    local reabrir=0
-    if steam_esta_abierto; then
-        ui_ask "Steam está abierto y hay que cerrarlo para añadir WProton.
+    steam_pausar "Steam está abierto y hay que cerrarlo para añadir WProton.
 
 ¿Cerrar Steam, añadirlo y volver a abrirlo?" || return 1
-        steam_cerrar || { ui_error "No se pudo cerrar Steam"; return 1; }
-        reabrir=1
-    fi
     write_steam_add
     local vdf="$cfg/shortcuts.vdf"
-    [ -f "$vdf" ] && cp -f "$vdf" "$vdf.wproton.bak"
+    steam_vdf_respaldar "$vdf"
     if ! "$PY_BIN" "$STEAM_ADD_PY" "$vdf" "WProton" "$self" \
          "$(dirname "$self")" "" "$(icono_wproton)" >> "$LOG_FILE" 2>&1; then
         ui_error "Fallo escribiendo shortcuts.vdf (mira el registro)"
-        [ "$reabrir" = 1 ] && steam_abrir
+        steam_reanudar
         return 1
     fi
     steam_poner_imagenes "$cfg" "$(steam_appid_de "$self" "WProton")" || \
         say "AVISO: no se pudieron generar las imagenes de la biblioteca"
-    [ "$reabrir" = 1 ] && steam_abrir
+    steam_reanudar
     ui_info "WProton añadido a Steam.
 
 Lo encontraras en la seccion NO STEAM, con su imagen.
@@ -5750,94 +5865,195 @@ al escritorio."
 }
 
 add_game_to_steam() {
-    # $1 = ruta del juego (wsquashfs/exe/carpeta), $2 = gid
-    local game="$1" gid="$2" reabrir=0
-    # En el modo Juego de SteamOS NO se puede tocar: la sesion ES Steam, y
-    # cerrarlo tumbaria la sesion entera del usuario.
-    if [ "${IS_GAMESCOPE:-0}" = 1 ]; then
-        ui_error "No se puede añadir juegos a Steam desde el modo Juego.
-
-La sesión que estás usando ES Steam: para escribir el acceso
-directo habría que cerrarlo, y eso cerraría tu sesión.
-
-Cambia al modo Escritorio y vuelve a intentarlo."
-        return 1
-    fi
+    # AÑADIR UN JUEGO. $1 = ruta del juego, $2 = gid.
+    #
+    # Lo que hace de verdad -escribir el acceso directo y poner el arte- esta
+    # en steam_juego_escribir, que es la misma que usa la añadida de varios.
+    # Aqui solo queda el ciclo de vida de Steam y el aviso.
+    local game="$1" gid="$2"
+    steam_se_puede_tocar || return 1
     local cfg; cfg="$(find_steam_userdata_config)"
     [ -z "$cfg" ] && { ui_error "No se encontro la carpeta userdata de Steam"; return 1; }
 
-    if steam_esta_abierto; then
-        if ui_ask "Steam está abierto.
+    steam_pausar "Steam está abierto.
 
 Para añadir el juego hay que cerrarlo: si no, Steam reescribe
 sus accesos directos al salir y se perdería el cambio.
 
-¿Cerrar Steam, añadir el juego y volver a abrirlo?"; then
-            steam_cerrar || {
-                ui_error "No se pudo cerrar Steam. Ciérralo a mano y reintenta."
-                return 1; }
-            reabrir=1
-        else
-            return 1
-        fi
-    fi
+¿Cerrar Steam, añadir el juego y volver a abrirlo?" || return 1
 
-    write_steam_add
-    local SELF; SELF="$(readlink -f "$0")"
     local vdf="$cfg/shortcuts.vdf"
-    local name; name="$(basename "$game")"; name="${name%.*}"; name="$(printf '%s' "$name" | tr '_' ' ')"
-    local icon=""; icon="$(cover_for "$gid")" || icon=""
-    [ -f "$vdf" ] && cp -f "$vdf" "$vdf.wproton.bak"
-    if "$PY_BIN" "$STEAM_ADD_PY" "$vdf" "$name" "$SELF" "$(dirname "$SELF")" \
-        "\"$(readlink -f "$game")\"" "$icon" >> "$LOG_FILE" 2>&1; then
-        # EL ARTE DE LA FICHA, EN ESTE ORDEN:
-        #   1) lo que falte, descargado de SteamGridDB (y guardado tambien en
-        #      las carpetas de WProton, que sirve para su propia biblioteca)
-        #   2) copiar a Steam todo lo que haya, lo de antes y lo nuevo
-        #
-        # Primero descargar y luego copiar, no al reves: al reves se copiaba
-        # el hueco vacio y lo descargado no llegaba a Steam hasta la siguiente
-        # vez. El fondo y el logotipo los pone el propio paso 1, que son solo
-        # de Steam y no tienen sitio en las carpetas de WProton.
-        local _appid _gid _arte_sgdb=0
-        _appid="$(grep -o 'appid=[0-9]*' "$LOG_FILE" | tail -n1 | cut -d= -f2)"
-        _gid="$(game_id "$game")"
-        if [ -n "$_appid" ]; then
-            steam_arte_descargar "$(dirname "$vdf")" "$_appid" "$_gid" "$name" \
-                && _arte_sgdb=1
-            steam_arte_juego "$(dirname "$vdf")" "$_appid" "$_gid"
-        fi
-        [ "$reabrir" = 1 ] && steam_abrir
-        # EL AVISO DICE QUE PASO CON LAS CARATULAS.
-        #
-        # Si no hay clave de SteamGridDB, el juego entra igual pero con un
-        # cuadro gris: hay que decir POR QUE y donde se arregla, no dejar al
-        # usuario mirando un hueco sin saber si fallo algo.
-        local _nota_arte
-        if [ "$_arte_sgdb" = 1 ]; then
-            _nota_arte="Las carátulas se han traido de SteamGridDB."
-        elif [ -z "$(sgdb_key_leer)" ]; then
-            _nota_arte="Sin carátulas nuevas: no hay API key de SteamGridDB.
-Se pone en Biblioteca y preferencias -> Descargar carátulas."
-        else
-            _nota_arte="SteamGridDB no tenia carátulas para este juego.
-Puedes poner una a mano en Ajustes del juego -> Carátula."
-        fi
+    steam_vdf_respaldar "$vdf"
+    if steam_juego_escribir "$game" "$gid" "$cfg"; then
+        local name="$WP_STEAM_ULT_NOMBRE"
+        local reabrir="${WP_STEAM_REABRIR:-0}"
+        steam_reanudar
         ui_info "'$name' añadido a Steam como juego no-Steam.
 
-$_nota_arte
+$(steam_nota_arte "$WP_STEAM_ULT_ARTE")
 
 $([ "$reabrir" = 1 ] && printf 'Steam se está abriendo de nuevo.' \
                      || printf 'Abre Steam para verlo.')
 Aparecerá en la sección NO STEAM.
 Copia previa: shortcuts.vdf.wproton.bak"
-    else
-        ui_error "Fallo escribiendo shortcuts.vdf (mira el registro).
+        return 0
+    fi
+    ui_error "Fallo escribiendo shortcuts.vdf (mira el registro).
 Se restauro la copia previa."
-        [ -f "$vdf.wproton.bak" ] && cp -f "$vdf.wproton.bak" "$vdf"
-        [ "$reabrir" = 1 ] && steam_abrir
+    [ -f "$vdf.wproton.bak" ] && cp -f "$vdf.wproton.bak" "$vdf"
+    steam_reanudar
+    return 1
+}
+
+steam_anadir_varios() {
+    # AÑADIR VARIOS JUEGOS A STEAM CERRANDOLO UNA SOLA VEZ.
+    #
+    # Lo pidio un tester, 12/12: "una opcion que sea añadir varios juegos a
+    # Steam, asi que solo lo cierre una vez, añada los juegos y lo vuelva a
+    # abrir". Con la fila de un juego hay que entrar en su menu, cerrar Steam,
+    # esperar a que vuelva a abrir y repetirlo: con diez juegos son diez
+    # cierres y diez aperturas, y Steam tarda lo suyo en arrancar.
+    #
+    # Y NO ES UNA COPIA DE add_game_to_steam: las dos llaman a
+    # steam_juego_escribir. Lo unico propio de aqui es elegir los juegos y
+    # contar como fue.
+    steam_se_puede_tocar || return 1
+    local cfg; cfg="$(find_steam_userdata_config)"
+    [ -z "$cfg" ] && { ui_error "No se encontro la carpeta userdata de Steam"; return 1; }
+
+    local lista; lista="$(lista_juegos)"
+    if [ -z "$lista" ]; then
+        ui_error "No hay juegos en las carpetas de juegos."
         return 1
     fi
+
+    # LA LISTA PARA MARCAR, con el selector de siempre: X marca y A confirma.
+    # Es el mismo que usan los redistribuibles, asi que se maneja con el mando
+    # sin aprender nada nuevo.
+    #
+    # LAS ETIQUETAS TIENEN QUE SER UNICAS, y esto no es un detalle: el selector
+    # devuelve el TEXTO de las lineas marcadas, no su numero. Dos juegos con la
+    # misma etiqueta -el mismo nombre en dos carpetas, o el mismo juego en
+    # carpeta y empaquetado con el ajuste de ocultar la extension- harian que
+    # el segundo no se pudiera marcar nunca y que marcar el primero añadiera
+    # quien sabe cual. A los repetidos se les pone " [2]", " [3]"...
+    local tmpsel tmpopt tmpman
+    tmpsel="$(mktemp)"; tmpopt="$(mktemp)"; tmpman="$(mktemp)"
+    WP_N_RAICES="$(games_paths | grep -c .)"
+    local g et n_rep
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        et="$(juego_etiqueta "$g")"
+        [ -n "$et" ] || et="$(basename "$g")"
+        if grep -qxF -- "$et" "$tmpopt" 2>/dev/null; then
+            n_rep=2
+            while grep -qxF -- "$et [$n_rep]" "$tmpopt" 2>/dev/null; do
+                n_rep=$((n_rep+1))
+            done
+            log "Steam (varios): '$et' esta repetido; en la lista sale como '$et [$n_rep]'"
+            et="$et [$n_rep]"
+        fi
+        printf '%s\n' "$et" >> "$tmpopt"
+        printf '%s\t%s\n' "$et" "$g" >> "$tmpman"
+    done <<EOFLISTAST
+$lista
+EOFLISTAST
+
+    local n_total; n_total="$(grep -c . "$tmpopt")"
+    PYGAME_HIDE_SUPPORT_PROMPT=1 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 \
+        env -u LD_PRELOAD "$PY_BIN" "$(menu_helper check)" check \
+        "Añadir varios juegos a Steam - $n_total juego(s) (X marca, A continua)" \
+        "$tmpsel" "$tmpopt" >> "$LOG_FILE" 2>&1
+    local rc=$? sel; sel="$(cat "$tmpsel")"; rm -f "$tmpsel" "$tmpopt"
+    if [ $rc -ne 0 ]; then rm -f "$tmpman"; return 1; fi
+
+    # Las etiquetas marcadas, a rutas. El manifiesto es etiqueta<TAB>ruta, que
+    # es el mismo truco que usa la rejilla para volver de lo marcado al juego.
+    local rutas="" et2 ruta n_sel=0
+    while IFS= read -r et2; do
+        [ -n "$et2" ] || continue
+        ruta="$(awk -F'\t' -v t="$et2" '$1==t{print $2; exit}' "$tmpman")"
+        if [ -z "$ruta" ]; then
+            log "Steam (varios): '$et2' no esta en el manifiesto; se salta" WARN
+            continue
+        fi
+        rutas="$rutas$ruta
+"
+        n_sel=$((n_sel+1))
+    done <<EOFSELST
+$(printf '%s' "$sel" | tr '|' '\n')
+EOFSELST
+    rm -f "$tmpman"
+
+    if [ "$n_sel" = 0 ]; then
+        ui_info "No has marcado ningún juego."
+        return 0
+    fi
+
+    steam_pausar "Vas a añadir $n_sel juego(s) a Steam.
+
+Steam está abierto y hay que cerrarlo: si no, reescribe sus
+accesos directos al salir y se perdería todo.
+
+Se cierra UNA vez, se añaden los $n_sel y se vuelve a abrir.
+
+¿Seguir?" || return 1
+
+    # EL RESPALDO, UNA VEZ Y ANTES DE EMPEZAR. Si se hiciera por juego, la
+    # copia previa del ultimo seria el fichero con todos los demas ya dentro.
+    local vdf="$cfg/shortcuts.vdf"
+    steam_vdf_respaldar "$vdf"
+    log "Steam (varios): añadiendo $n_sel juego(s); respaldo en $vdf.wproton.bak"
+
+    local n_ok=0 n_mal=0 fallidos="" arte=0 i=0 gid2 nom
+    while IFS= read -r ruta; do
+        [ -n "$ruta" ] || continue
+        i=$((i+1))
+        nom="$(basename "$ruta")"
+        loading_say "Añadiendo a Steam $i de $n_sel: $nom"
+        gid2="$(game_id "$ruta")"
+        if steam_juego_escribir "$ruta" "$gid2" "$cfg"; then
+            n_ok=$((n_ok+1))
+            [ "${WP_STEAM_ULT_ARTE:-0}" = 1 ] && arte=$((arte+1))
+            say "[+] Steam: $WP_STEAM_ULT_NOMBRE"
+        else
+            n_mal=$((n_mal+1))
+            fallidos="$fallidos  - $nom
+"
+            say "AVISO: no se pudo añadir '$nom' a Steam"
+            log "Steam (varios): fallo con '$ruta'" WARN
+        fi
+    done <<EOFRUTASST
+$rutas
+EOFRUTASST
+    loading_clear
+
+    # SI NO ENTRO NINGUNO SE DESHACE. Con uno dentro no: deshacer tirando el
+    # vdf se llevaria por delante el que si entro, y lo que el usuario quiere
+    # es quedarse con lo que haya salido bien.
+    if [ "$n_ok" = 0 ] && [ -f "$vdf.wproton.bak" ]; then
+        cp -f "$vdf.wproton.bak" "$vdf"
+        log "Steam (varios): no entro ninguno; se restauro el respaldo" WARN
+    fi
+    steam_reanudar
+    log "Steam (varios): $n_ok añadido(s), $n_mal fallo(s), $arte con arte de SteamGridDB"
+
+    if [ "$n_ok" = 0 ]; then
+        ui_error "No se pudo añadir ningún juego a Steam.
+Mira el registro. Se restauró la copia previa.
+
+$fallidos"
+        return 1
+    fi
+    ui_info "$n_ok juego(s) añadido(s) a Steam como juegos no-Steam.$(
+        [ "$n_mal" -gt 0 ] && printf '\n\nNO entraron %s:\n%s' "$n_mal" "$fallidos")
+
+Carátulas traidas de SteamGridDB: $arte de $n_ok.
+$([ "$arte" -lt "$n_ok" ] && [ -z "$(sgdb_key_leer)" ] && printf '%s\n' \
+  "(sin API key de SteamGridDB: se pone en Biblioteca y preferencias)")
+Aparecerán en la sección NO STEAM.
+Copia previa: shortcuts.vdf.wproton.bak"
+    return 0
 }
 
 MAPEADOR_PY="$RUNTIME_DIR/mapeador.py"
@@ -12278,9 +12494,9 @@ pygame_available() {
 
 write_menu_pygame() {
     # Reescribir solo si falta o es de otra versión (I/O gratis en cada menu)
-    grep -q "WPROTON_HELPER menu_pygame.py 1a282326df8a" "$MENU_PYGAME_PY" 2>/dev/null && return 0
+    grep -q "WPROTON_HELPER menu_pygame.py 4100cc7d4c94" "$MENU_PYGAME_PY" 2>/dev/null && return 0
     cat > "$MENU_PYGAME_PY" <<'PGEOF'
-# WPROTON_HELPER menu_pygame.py 1a282326df8a
+# WPROTON_HELPER menu_pygame.py 4100cc7d4c94
 #!/usr/bin/env python3
 # WProton - menus con mando
 #
@@ -14536,6 +14752,8 @@ AYUDAS_ES = [
      'Para usar el formato dwarfs, que comprime mas que squashfs.'),
     ('Descargar extractores GOG',
      'Para poder abrir los instaladores de GOG.'),
+    ('Añadir varios juegos a Steam',
+     'Marca varios y entran todos de una vez: Steam se cierra una sola vez.'),
     ('Añadir WProton a Steam',
      'Mete WProton en tu biblioteca de Steam, para abrirlo desde el modo Juego.'),
     ('Cambiar las imágenes de WProton en Steam',
@@ -16774,6 +16992,7 @@ _idle_ancho = 0
 # un tinte y unos circulitos se nota igual y no pesa nada.
 # bg = fondo | p1,p2 = particulas | sube = hacia arriba | n = cuantas
 # w  = color de la W  |  letras = color del resto de "PROTON"
+# forma = 'circulo' (lo de siempre) o 'luciernaga' (halo con parpadeo)
 #
 # LA MARCA TAMBIEN SE TIÑE. Con el fondo cambiado y las letras en su morado y
 # cian de siempre, la pantalla queda a medias: lo que mas se mira es la palabra
@@ -16786,6 +17005,18 @@ _TEMAS = {
     'navidad':    {'bg': (10, 20, 34), 'p1': (235, 245, 255), 'p2': (150, 200, 255),
                    'sube': False, 'n': 46,
                    'w': (214, 48, 49), 'letras': (240, 248, 255)},   # rojo Papa Noel + nieve
+    # EL DIA DE NAVIDAD TIENE EL SUYO: la W dorada y el resto en verde de
+    # tunica, sobre un fondo de bosque de noche, con luciernagas subiendo.
+    #
+    # El dorado es el MISMO (255,214,102) que ya usan finde_anyo y reyes: un
+    # segundo dorado parecido pero distinto es una respuesta repetida, y el dia
+    # que se retoque el color habria que acordarse de los dos.
+    # Las luciernagas van AZULES, que es como se pidieron: un azul de hada, no
+    # el amarillo de un bicho de verdad. El fondo se queda verde oscuro de
+    # bosque, que con el azul hace mas contraste que con el dorado.
+    'navidad_25': {'bg': (10, 24, 18), 'p1': (150, 215, 255), 'p2': (96, 162, 255),
+                   'sube': True,  'n': 22, 'forma': 'luciernaga',
+                   'w': (255, 214, 102), 'letras': (118, 182, 94)},  # dorado + verde tunica
     'finde_anyo': {'bg': (14, 14, 30), 'p1': (255, 214, 102), 'p2': (120, 220, 255),
                    'sube': True,  'n': 30,
                    'w': (255, 214, 102), 'letras': (240, 248, 255)}, # dorado + blanco
@@ -16795,6 +17026,54 @@ _TEMAS = {
 }
 _TEMA_COLS = _TEMAS.get(os.environ.get('WP_TEMA', '').strip() or None)
 _PARTS = []
+_PART_T = 0
+_GLOW = {}
+
+# Cuantos brillos distintos tiene una luciernaga. Cinco bastan para que el
+# parpadeo se vea suave y son cinco superficies pequeñas por color, no mas.
+_GLOW_NIVELES = 5
+
+
+def _glow_surf(col, r, nivel):
+    """Un halo redondo con su brillo, hecho UNA vez por color/tamaño/nivel.
+
+    POR QUE PRECALCULADO Y NO DIBUJADO EN CADA FOTOGRAMA
+
+    Un halo son varios circulos concentricos. Pintarlos por luciernaga y por
+    fotograma -22 luciernagas x 6 circulos x 15 fps- son casi dos mil circulos
+    por segundo para un adorno, y esto tiene que ir sobrado en maquinas por
+    debajo de una Deck. Hechos una vez, cada fotograma solo pega 22 imagenes
+    pequeñas, que es lo que ya hace el resto del programa con las caratulas.
+
+    Y EL PARPADEO VA EN NIVELES, NO CON set_alpha, y no es por gusto: en pygame
+    una superficie con alfa POR PIXEL ignora set_alpha -manda el alfa de cada
+    pixel-, asi que lo que parece lo obvio no haria nada. Se guarda una copia
+    por nivel de brillo y se pega la que toque.
+    """
+    clave = (col, r, nivel)
+    sup = _GLOW.get(clave)
+    if sup is not None:
+        return sup
+    d = max(4, r * 6)
+    sup = pygame.Surface((d, d), pygame.SRCALPHA)
+    c = d // 2
+    fuerza = 0.45 + 0.55 * (nivel / float(max(1, _GLOW_NIVELES - 1)))
+    capas = 6
+    for i in range(capas, 0, -1):
+        rad = max(1, int(r * 3 * i / capas))
+        alfa = int((70.0 * (1.0 - (i - 1) / float(capas)) ** 2 + 6) * fuerza)
+        try:
+            pygame.draw.circle(sup, (col[0], col[1], col[2], alfa), (c, c), rad)
+        except Exception:
+            pass
+    # El punto de luz del centro, que es lo que hace que parezca un bicho y no
+    # una mancha.
+    try:
+        pygame.draw.circle(sup, (238, 250, 255, int(235 * fuerza)), (c, c), max(1, r))
+    except Exception:
+        pass
+    _GLOW[clave] = sup
+    return sup
 
 
 def _dibuja_particulas(screen, W, H):
@@ -16805,19 +17084,32 @@ def _dibuja_particulas(screen, W, H):
     borde, se recoloca en el contrario en vez de crear otra.
     """
     import random
-    global _PARTS
+    global _PARTS, _PART_T
+    forma = _TEMA_COLS.get('forma', 'circulo')
+    luci = (forma == 'luciernaga')
     if not _PARTS:
         for _ in range(_TEMA_COLS['n']):
             _PARTS.append([random.randint(0, max(1, W)),
                            random.randint(0, max(1, H)),
-                           random.uniform(0.4, 1.8),          # velocidad
-                           random.randint(2, 4),              # radio
-                           random.random() < 0.5])            # color 1 o 2
+                           # Las luciernagas van MUCHO mas despacio: una nieve
+                           # dorada subiendo no parece un bicho, parece nieve.
+                           random.uniform(0.12, 0.45) if luci
+                           else random.uniform(0.4, 1.8),     # velocidad
+                           random.randint(2, 3) if luci
+                           else random.randint(2, 4),         # radio
+                           random.random() < 0.5,             # color 1 o 2
+                           random.randint(0, 39)])            # fase del parpadeo
+    _PART_T = (_PART_T + 1) % 40
     sube = _TEMA_COLS['sube']
     for p in _PARTS:
         p[1] += (-p[2] if sube else p[2])
-        # Un vaiven suave para que no caigan en linea recta, que canta mucho
-        p[0] += 0.6 if (int(p[1]) // 20) % 2 else -0.6
+        # Un vaiven suave para que no caigan en linea recta, que canta mucho.
+        # Las luciernagas lo llevan mas marcado y a otro ritmo: lo suyo es
+        # deambular, no caer derecho.
+        if luci:
+            p[0] += 0.7 if ((int(p[1]) + p[5]) // 13) % 2 else -0.7
+        else:
+            p[0] += 0.6 if (int(p[1]) // 20) % 2 else -0.6
         if sube and p[1] < -4:
             p[1] = H + 4; p[0] = random.randint(0, max(1, W))
         elif not sube and p[1] > H + 4:
@@ -16825,10 +17117,23 @@ def _dibuja_particulas(screen, W, H):
         if p[0] < -4: p[0] = W + 4
         elif p[0] > W + 4: p[0] = -4
         col = _TEMA_COLS['p1'] if p[4] else _TEMA_COLS['p2']
-        try:
-            pygame.draw.circle(screen, col, (int(p[0]), int(p[1])), p[3])
-        except Exception:
-            pass
+        if luci:
+            # Parpadeo: una onda triangular de 40 fotogramas, cada luciernaga
+            # desfasada por su cuenta. Solo cuentas enteras, sin senos: esto
+            # corre 15 veces por segundo en una maquina pequeña.
+            f = (_PART_T + p[5]) % 40
+            nivel = (f if f < 20 else 40 - f) * (_GLOW_NIVELES - 1) // 20
+            sup = _glow_surf(col, p[3], nivel)
+            try:
+                screen.blit(sup, (int(p[0]) - sup.get_width() // 2,
+                                  int(p[1]) - sup.get_height() // 2))
+            except Exception:
+                pass
+        else:
+            try:
+                pygame.draw.circle(screen, col, (int(p[0]), int(p[1])), p[3])
+            except Exception:
+                pass
 
 
 def draw_idle(status=''):
@@ -21632,10 +21937,10 @@ $(grep -iE 'error|no matching|failed' "$pipout" | tail -n 3)"
 
 write_menu_qt() {
     qt_available || return 1
-    grep -q "WPROTON_HELPER menu_qt.py a49f3d221b85" "$MENU_QT_PY" 2>/dev/null && return 0
+    grep -q "WPROTON_HELPER menu_qt.py 315fb3863c66" "$MENU_QT_PY" 2>/dev/null && return 0
     mkdir -p "$RUNTIME_DIR" 2>/dev/null
     cat > "$MENU_QT_PY" <<'QTEOF'
-# WPROTON_HELPER menu_qt.py a49f3d221b85
+# WPROTON_HELPER menu_qt.py 315fb3863c66
 # WPROTON_HELPER menu_qt.py da22b8543e9c
 #!/usr/bin/env python3
 # WProton - menus con mando (Qt)
@@ -22647,6 +22952,8 @@ AYUDAS_ES = [
      'Para usar el formato dwarfs, que comprime mas que squashfs.'),
     ('Descargar extractores GOG',
      'Para poder abrir los instaladores de GOG.'),
+    ('Añadir varios juegos a Steam',
+     'Marca varios y entran todos de una vez: Steam se cierra una sola vez.'),
     ('Añadir WProton a Steam',
      'Mete WProton en tu biblioteca de Steam, para abrirlo desde el modo Juego.'),
     ('Cambiar las imágenes de WProton en Steam',
@@ -45966,6 +46273,20 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 12/12, AL SUBIR A LA 2.36: fuera el de la 2.35 y dentro UNO.
+    #
+    # LA 2.35 SE PUBLICO, asi que su punto -el prefijo incluido- ya lo tiene la
+    # gente y se va a la lista negra de prueba_novedades.sh. Lo normal.
+    #
+    # Y DE ESTA TANDA SOLO SALE UNO, QUE LO DIJO DANI: "de cara al publico
+    # pondremos solo el Añadir varios juegos a Steam". Lo pidio un tester y se
+    # nota al usarlo, asi que es el punto.
+    #
+    # LO DEL DIA 25 NO SE ANUNCIA, Y NO ES UN OLVIDO: "lo del dia 25 es una
+    # sorpresa y no se debe de reflejar en los documentos todavia". Asi que no
+    # esta aqui, ni en NOVEDADES-2.36.md, ni en el MANUAL. El tema esta en el
+    # codigo y sale solo ese dia; quien no lo busque, se lo encuentra.
+    #
     # 09/12, AL SUBIR A LA 2.35: fuera los dos de la 2.34 y dentro UNO.
     #
     # LA 2.34 SI SE PUBLICO, y lo confirmo Dani al subir ("la 2.35 lleva solo
@@ -46263,7 +46584,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Los juegos con su prefijo dentro del archivo arrancan, y al momento.
+  Varios juegos a Steam de una vez, sin cerrarlo y abrirlo por cada uno.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -72590,7 +72911,13 @@ tema_temporada() {
     #   halloween   25-31 oct   el 31 es fijo, asi que "la semana del 31"
     #                           siempre son esos dias
     #   navidad     20-26 dic   entra antes de Nochebuena y aguanta hasta el
-    #                           dia siguiente a Navidad
+    #                           dia siguiente a Navidad... MENOS EL 25, que
+    #                           tiene el suyo
+    #   navidad_25   25 dic      el dia de Navidad, con su propio fondo. Va
+    #                           ANTES en el case porque el 25 tambien casa con
+    #                           el rango de navidad, y en un case manda la
+    #                           primera rama que case: puesto despues, no se
+    #                           veria nunca y no habria forma de saber por que
     #   finde_anyo  30 dic - 2 ene
     #   reyes       5-6 ene
     #
@@ -72610,7 +72937,8 @@ tema_temporada() {
     [ "${TEMAS_TEMPORADA:-1}" = 1 ] || return 0
     case "$(date +%m-%d 2>/dev/null)" in
         10-25|10-26|10-27|10-28|10-29|10-30|10-31) printf 'halloween' ;;
-        12-20|12-21|12-22|12-23|12-24|12-25|12-26) printf 'navidad' ;;
+        12-25)                                     printf 'navidad_25' ;;
+        12-20|12-21|12-22|12-23|12-24|12-26)       printf 'navidad' ;;
         12-30|12-31|01-01|01-02)                   printf 'finde_anyo' ;;
         01-05|01-06)                               printf 'reyes' ;;
         *) return 0 ;;
@@ -76284,7 +76612,8 @@ dev_probar_tema() {
 Se rearrancan los menus para verlo. Con 'como toque por fecha'
 vuelve a lo normal." \
         "halloween    (25-31 de octubre)" \
-        "navidad      (20-26 de diciembre)" \
+        "navidad      (20-26 de diciembre, menos el 25)" \
+        "navidad_25   (25 de diciembre)" \
         "finde_anyo   (30 dic - 2 ene)" \
         "reyes        (5-6 de enero)" \
         "como toque por fecha  (quitar el forzado)" \
@@ -84674,6 +85003,10 @@ main_dispatch() {
 mkdwarfs para empaquetar y dwarfs para montar."
             fi ;;
         "Acceso a WProton en el escritorio:"*) acceso_directo_wproton_ui || true ;;
+        # ANTES QUE LA DE WProton: las dos empiezan por "Añadir", y si esta
+        # fuera despues, el patron "Añadir WProton a Steam"* no la tocaria pero
+        # el orden dejaria de contar la historia. Se leen juntas a proposito.
+        "Añadir varios juegos a Steam"*) steam_anadir_varios || true ;;
         "Añadir WProton a Steam"*) anadir_wproton_a_steam || true ;;
         "Cambiar las imágenes"*)   cambiar_imagenes_steam || true ;;
         "Probar el mando"*) probar_mando ;;
@@ -86311,6 +86644,7 @@ tools_menu() {
             "Convertir carpeta a $(pack_formato_archivo)" \
             "Convertir wsquashfs a carpeta" \
             "Acceso a WProton en el escritorio: $(acceso_directo_label)" \
+            "Añadir varios juegos a Steam de una vez" \
             "Añadir WProton a Steam (con su imagen)" \
             "Cambiar las imágenes de WProton en Steam" \
             "Probar el mando (ver que botones llegan)" \
