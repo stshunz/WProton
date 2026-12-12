@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.36"
+WPROTON_VERSION="2.37"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -5931,12 +5931,31 @@ steam_anadir_varios() {
     # Es el mismo que usan los redistribuibles, asi que se maneja con el mando
     # sin aprender nada nuevo.
     #
-    # LAS ETIQUETAS TIENEN QUE SER UNICAS, y esto no es un detalle: el selector
-    # devuelve el TEXTO de las lineas marcadas, no su numero. Dos juegos con la
-    # misma etiqueta -el mismo nombre en dos carpetas, o el mismo juego en
-    # carpeta y empaquetado con el ajuste de ocultar la extension- harian que
-    # el segundo no se pudiera marcar nunca y que marcar el primero añadiera
-    # quien sabe cual. A los repetidos se les pone " [2]", " [3]"...
+    # EL FORMATO DEL FICHERO DE OPCIONES ES "estado|texto", Y NO ES OPCIONAL.
+    #
+    # El selector lee cada linea asi:   on, _, txt = l.partition('|')
+    # y pinta txt. Una linea SIN la barra deja txt vacio -el nombre entero se
+    # va a "on"- y salen 18 casillas en blanco, que es lo que paso el 12/12:
+    # la primera version de esto escribia solo el nombre.
+    #
+    # Me lo invente en vez de copiar el formato que ya usaban los otros tres
+    # sitios que abren este mismo selector (las DLL, los redistribuibles y el
+    # paso 3/3), que escriben "0|...". Es justo lo que Dani lleva dicho desde
+    # siempre: cuando algo tiene que encajar con otra cosa, se replica su
+    # formato leyendo su codigo, no se adivina.
+    #
+    # El "0" es "empieza sin marcar"; con "1" saldria ya marcada.
+    #
+    # Y LAS ETIQUETAS TIENEN QUE SER UNICAS Y SIN BARRAS:
+    #
+    #   - Unicas porque el selector devuelve el TEXTO de lo marcado, no su
+    #     numero: dos juegos con la misma etiqueta -el mismo nombre en dos
+    #     carpetas de juegos- harian que el segundo no se pudiera marcar nunca
+    #     y que marcar el primero añadiera quien sabe cual. A los repetidos se
+    #     les pone " [2]", " [3]"...
+    #   - Sin barras porque lo marcado vuelve UNIDO POR BARRAS
+    #     ('|'.join(...)): un juego que se llamara "A|B" volveria partido en
+    #     dos nombres que no existen, y no se añadiria ninguno de los dos.
     local tmpsel tmpopt tmpman
     tmpsel="$(mktemp)"; tmpopt="$(mktemp)"; tmpman="$(mktemp)"
     WP_N_RAICES="$(games_paths | grep -c .)"
@@ -5945,15 +5964,23 @@ steam_anadir_varios() {
         [ -n "$g" ] || continue
         et="$(juego_etiqueta "$g")"
         [ -n "$et" ] || et="$(basename "$g")"
-        if grep -qxF -- "$et" "$tmpopt" 2>/dev/null; then
+        case "$et" in
+            *"|"*)
+                et="$(printf '%s' "$et" | tr '|' '-')"
+                log "Steam (varios): '$g' lleva una barra en el nombre; en la lista sale como '$et'" ;;
+        esac
+        # El repetido se busca en el manifiesto, que ya lleva la etiqueta en
+        # su primera columna: un segundo fichero solo para esto seria otra
+        # copia de la misma lista.
+        if awk -F'\t' -v t="$et" '$1==t{f=1} END{exit !f}' "$tmpman" 2>/dev/null; then
             n_rep=2
-            while grep -qxF -- "$et [$n_rep]" "$tmpopt" 2>/dev/null; do
+            while awk -F'\t' -v t="$et [$n_rep]" '$1==t{f=1} END{exit !f}' "$tmpman" 2>/dev/null; do
                 n_rep=$((n_rep+1))
             done
             log "Steam (varios): '$et' esta repetido; en la lista sale como '$et [$n_rep]'"
             et="$et [$n_rep]"
         fi
-        printf '%s\n' "$et" >> "$tmpopt"
+        printf '0|%s\n' "$et" >> "$tmpopt"
         printf '%s\t%s\n' "$et" "$g" >> "$tmpman"
     done <<EOFLISTAST
 $lista
@@ -46273,6 +46300,23 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 12/12 (por la noche), AL SUBIR A LA 2.37: UN ARREGLO COMO PUNTO, Y ESTO
+    # NO ES LO HABITUAL.
+    #
+    # Lo normal es que un arreglo no se anuncie: "en el aviso solo van los
+    # cambios que le importan a la gente". Este si le importa, y el motivo lo
+    # dio Dani al pedir la version: "subimos a la 2.37 para la gente que ya se
+    # lo han bajado".
+    #
+    # La 2.36 salio y su aviso anunciaba lo de añadir varios juegos a Steam...
+    # con la lista de nombres EN BLANCO, asi que quien se la bajo leyo el
+    # anuncio de algo que no podia usar. Para esa gente, "ya funciona" es la
+    # novedad. Callarse dejaria a medio mundo pensando que sigue roto.
+    #
+    # Y NO SE REPITE EL PUNTO DE LA 2.36: ese ya lo leyeron y esta en la lista
+    # negra. Este dice otra cosa -que la lista ya enseña los nombres-, que es
+    # lo que ha cambiado para ellos.
+    #
     # 12/12, AL SUBIR A LA 2.36: fuera el de la 2.35 y dentro UNO.
     #
     # LA 2.35 SE PUBLICO, asi que su punto -el prefijo incluido- ya lo tiene la
@@ -46584,7 +46628,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Varios juegos a Steam de una vez, sin cerrarlo y abrirlo por cada uno.
+  La lista para añadir varios juegos a Steam ya enseña sus nombres.
 
   Lo demas, en las novedades del repositorio."
     return 0
