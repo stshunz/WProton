@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.37"
+WPROTON_VERSION="2.38"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -46300,6 +46300,30 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 12/12 (de madrugada), AL SUBIR A LA 2.38: OTRO ARREGLO COMO PUNTO, Y VA
+    # EL SEGUNDO SEGUIDO.
+    #
+    # Dos versiones consecutivas anunciando un arreglo no es lo normal y no
+    # deberia volverse costumbre: "en el aviso solo van los cambios que le
+    # importan a la gente". Este entra por lo mismo que el de la 2.37, y Dani
+    # lo dijo al pedir la version: "es importante no perder el acceso a los
+    # ficheros de configuracion".
+    #
+    # Y le importa a mas gente de la que parecia. La carpeta profiles/ del
+    # repositorio tiene 1103 ficheros y la API que los listaba devuelve 1000
+    # como maximo SIN AVISAR, asi que 85 perfiles -de Titanfall_2 al final del
+    # alfabeto- no existian para WProton: quien los pedia leia "no existe"
+    # mirando el fichero en el navegador. Las caratulas iban detras, a cuarenta
+    # del mismo tope.
+    #
+    # EL PUNTO HABLA DE LO QUE SE VE, no del tope de la API: "ya se descargan
+    # los perfiles y caratulas que antes no aparecian". Quien se quedo sin uno
+    # se reconoce ahi; el porque esta en NOVEDADES-2.38.md.
+    #
+    # FUERA EL DE LA 2.37: esa se publico esta misma tarde -se subio para la
+    # gente que ya tenia la 2.36, que es publicarla- asi que su punto ya lo han
+    # leido y pasa a la lista negra.
+    #
     # 12/12 (por la noche), AL SUBIR A LA 2.37: UN ARREGLO COMO PUNTO, Y ESTO
     # NO ES LO HABITUAL.
     #
@@ -46628,7 +46652,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  La lista para añadir varios juegos a Steam ya enseña sus nombres.
+  Ya se descargan los perfiles y caratulas que antes no aparecian.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -46725,6 +46749,122 @@ Reiniciar WProton ahora?"; then
 #     juegos problematicos (argumentos raros, runner concreto, prefix
 #     incluido...). Se descargan al profiles/ local sin pisar nada sin avisar.
 # ----------------------------------------------------------------------------
+repo_arbol_pedir() {
+    # UN ARBOL DEL REPOSITORIO, TAL CUAL. $1 = sha o rama. Lo deja en $2.
+    # Devuelve 1 si no se pudo pedir. Rellena REPO_ULTIMO_HTTP.
+    #
+    # --max-time 12: esto se consulta AL ARRANCAR UN JUEGO. Si GitHub se queda
+    # colgado, el juego no se espera.
+    local ref="${1:-}" dest="${2:-}" cod
+    [ -n "$ref" ] && [ -n "$dest" ] || return 1
+    cod="$(curl -fsSL --max-time 12 -w '%{http_code}' \
+              "https://api.github.com/repos/$WPROTON_REPO/git/trees/$ref" \
+              -o "$dest" 2>>"$LOG_FILE")" || {
+        log "repositorio: curl fallo al pedir el arbol '$ref' (codigo HTTP ${cod:-?})" AVISO
+        return 1; }
+    REPO_ULTIMO_HTTP="${cod:-}"
+    # LA API AVISA CUANDO CORTA, y hay que mirarlo. Son 100.000 entradas y
+    # 7 MB; de momento no se roza ni de lejos, pero callarse un corte es
+    # exactamente el fallo que se esta arreglando aqui.
+    if grep -q '"truncated"[[:space:]]*:[[:space:]]*true' "$dest" 2>/dev/null; then
+        log "repositorio: la API ha CORTADO el arbol '$ref' (truncated=true): faltan ficheros" AVISO
+    fi
+    return 0
+}
+
+repo_carpeta_listar() {
+    # LOS FICHEROS DE UNA CARPETA DEL REPOSITORIO -> "nombre<TAB>sha<TAB>bytes"
+    # $1 = carpeta ("profiles", "covers_43").
+    #
+    # NO VA POR /contents/<carpeta>, Y ESA ES TODA LA GRACIA.
+    #
+    # EL CASO (12/12): un tester no podia bajarse el perfil de
+    # "Virtua_Striker_4_Ver.2006_Enhanced.conf" -"dice que no existe"- y estaba
+    # subido al repositorio. La carpeta profiles/ tenia 1103 ficheros, la API
+    # de contenidos devuelve COMO MUCHO 1000, y ese perfil era el 1049 por
+    # orden alfabetico. Para WProton no existia. Y no era solo ese: 103
+    # ficheros invisibles -85 perfiles de juego- desde Titanfall_2 hasta el
+    # final del alfabeto.
+    #
+    # LO PEOR ES QUE LA API NO AVISA: devuelve 1000 entradas y un 200, igual
+    # que si esas fueran todas. Por eso el sintoma no se parece a la causa, y
+    # por eso la mitad del trabajo de aqui es que el corte se vea.
+    #
+    # La API de arboles no tiene ese tope -100.000 entradas y 7 MB- y ademas
+    # avisa con "truncated": true.
+    #
+    # SON DOS PETICIONES Y NO UNA, a proposito: la documentacion solo garantiza
+    # que tree_sha sea "el SHA1 o el nombre de una rama o etiqueta", asi que la
+    # forma "HEAD:carpeta" -que se lee por ahi- no esta documentada y no se
+    # construye nada encima de eso. Primero el arbol de la raiz para saber el
+    # sha de la carpeta, y luego el de la carpeta. La alternativa de una sola
+    # peticion con recursive=1 traeria TODO el repositorio -las 959 caratulas
+    # incluidas- para leer una carpeta.
+    local carp="${1:-}" raiz hojas sha
+    [ -n "$carp" ] || return 1
+    raiz="$(mktemp)" || return 1
+    repo_arbol_pedir HEAD "$raiz" || { rm -f "$raiz"; return 1; }
+    sha="$(repo_arbol_sha_de "$carp" < "$raiz")"
+    rm -f "$raiz"
+    if [ -z "$sha" ]; then
+        log "repositorio: la carpeta '$carp' no esta en el arbol de la raiz de $WPROTON_REPO" AVISO
+        return 1
+    fi
+    hojas="$(mktemp)" || return 1
+    repo_arbol_pedir "$sha" "$hojas" || { rm -f "$hojas"; return 1; }
+    repo_arbol_a_lista < "$hojas"
+    rm -f "$hojas"
+    return 0
+}
+
+repo_arbol_sha_de() {
+    # El sha de la carpeta $1 dentro de un arbol, por la entrada estandar.
+    #
+    # Se exige que sea de tipo "tree": un fichero que se llamara igual que la
+    # carpeta daria un sha de blob, y pedir el arbol de un blob devuelve un
+    # error que costaria entender.
+    local carp="${1:-}"
+    tr -d '\n' | tr '{' '\n' \
+        | awk -F'"' -v carp="$carp" '
+            {
+                ruta = ""; tipo = ""; sha = ""
+                for (i = 1; i < NF; i++) {
+                    if ($i == "path") ruta = $(i+2)
+                    else if ($i == "type") tipo = $(i+2)
+                    else if ($i == "sha")  sha  = $(i+2)
+                }
+                if (ruta == carp && tipo == "tree" && sha != "") { print sha; exit }
+            }'
+}
+
+repo_arbol_a_lista() {
+    # Un arbol de carpeta, por la entrada estandar -> "nombre<TAB>sha<TAB>bytes"
+    #
+    # Se leen TODOS los campos de cada entrada antes de decidir -no se corta en
+    # el primero que casa- porque el orden en que GitHub los devuelva no es
+    # cosa nuestra. Es la misma manera que ya usaba covers43_list para que
+    # "name" y "size" salieran del mismo fichero.
+    #
+    # Solo los "blob": las subcarpetas no son ficheros que bajarse, y en un
+    # arbol no recursivo salen igual.
+    tr -d '\n' | tr '{' '\n' \
+        | awk -F'"' '
+            {
+                nom = ""; tipo = ""; sha = ""; tam = 0
+                for (i = 1; i < NF; i++) {
+                    if ($i == "path") nom = $(i+2)
+                    else if ($i == "type") tipo = $(i+2)
+                    else if ($i == "sha")  sha  = $(i+2)
+                }
+                if (nom == "" || tipo != "blob") next
+                if (match($0, /"size"[ \t]*:[ \t]*[0-9]+/)) {
+                    t = substr($0, RSTART, RLENGTH); sub(/[^0-9]+/, "", t); tam = t
+                }
+                printf "%s\t%s\t%s\n", nom, sha, tam
+            }' \
+        | sort
+}
+
 community_list() {
     # Lo que hay en la carpeta profiles/ del repo: los .conf Y LOS .keys.
     #
@@ -46740,50 +46880,31 @@ community_list() {
     # El codigo HTTP y el fallo de curl se guardan para poder EXPLICAR en el
     # registro por que no hubo lista (sin red, repositorio mal escrito, 403
     # por limite de peticiones...). Antes esto fallaba en silencio absoluto.
-    local tmp cod
-    tmp="$(mktemp)" || return 1
-    cod="$(curl -fsSL --max-time 12 \
-              -w '%{http_code}' \
-              "https://api.github.com/repos/$WPROTON_REPO/contents/profiles" \
-              -o "$tmp" 2>>"$LOG_FILE")" || {
-        log "comunidad: curl fallo al pedir la lista de profiles/ (codigo HTTP ${cod:-?})" AVISO
-        rm -f "$tmp"; return 1; }
-    REPO_ULTIMO_HTTP="${cod:-}"
-    community_json_a_lista < "$tmp"
-    rm -f "$tmp"
-    return 0
+    #
+    # VA POR LA API DE ARBOLES (ver repo_carpeta_listar). Antes pedia
+    # /contents/profiles, que devuelve como mucho 1000 ficheros sin decirlo, y
+    # con 1103 en la carpeta habia 85 perfiles que nadie podia bajarse.
+    repo_carpeta_listar profiles | community_solo_del_repo
 }
 
-community_json_a_lista() {
-    # La respuesta de la API, por la entrada estandar -> "nombre<TAB>sha".
+community_solo_del_repo() {
+    # De la lista de la carpeta, lo que es un perfil -> "nombre<TAB>sha".
     #
-    # EL sha ES LO QUE PERMITE SABER SI UN PERFIL SE HA ACTUALIZADO.
+    # EL sha ES LO QUE PERMITE SABER SI UN PERFIL SE HA ACTUALIZADO, y el
+    # tamaño no se usa aqui. Esto venia de community_json_a_lista, que se
+    # quedo sin uso al pasar a la API de arboles y se ha quitado; su
+    # explicacion es lo unico que valia la pena conservar:
     #
-    # La API ya devuelve, por cada fichero, el sha del contenido (el "blob
-    # sha" de git). O sea: la lista que WProton pide una vez al arrancar YA
-    # TRAE dentro la informacion de si cada perfil ha cambiado. No hace falta
-    # ninguna peticion mas, y eso importa: la alternativa evidente -preguntar
-    # por la fecha del ultimo commit de cada fichero- es UNA peticion POR
-    # JUEGO, y con 60 peticiones por hora que da la API sin credenciales eso
-    # se agota con treinta juegos.
+    # La lista que WProton pide una vez al arrancar YA TRAE, por cada fichero,
+    # el sha de su contenido. No hace falta ninguna peticion mas, y eso
+    # importa: la alternativa evidente -preguntar por la fecha del ultimo
+    # commit de cada fichero- es UNA peticion POR JUEGO, y con 60 peticiones
+    # por hora que da la API sin credenciales eso se agota con treinta juegos.
     #
     # Y es mejor que una fecha: la fecha dice "esto se subio despues", que no
-    # es lo mismo que "esto es distinto". Un commit que toca otro fichero, o
-    # volver a subir el mismo contenido, cambian la fecha y no el sha.
-    #
-    # Se parte el JSON por objetos ("{") en vez de buscar los campos sueltos,
-    # como en covers43_list: asi "name" y "sha" se leen del MISMO fichero pase
-    # lo que pase con el orden en que GitHub los devuelva.
-    tr -d '\n' | tr '{' '\n' \
-        | awk -F'"' '
-            {
-                nom = ""; sha = ""
-                for (i = 1; i < NF; i++) if ($i == "name") { nom = $(i+2); break }
-                if (nom == "") next
-                for (i = 1; i < NF; i++) if ($i == "sha")  { sha = $(i+2); break }
-                if (tolower(nom) ~ /\.(conf|keys)$/) printf "%s\t%s\n", nom, sha
-            }' \
-        | sort
+    # es lo mismo que "esto ha cambiado". Con el sha, un perfil que se vuelve
+    # a subir igual no se baja otra vez.
+    awk -F'\t' '{ n = tolower($1); if (n ~ /\.(conf|keys)$/) printf "%s\t%s\n", $1, $2 }'
 }
 
 community_solo_conf() {
@@ -77561,22 +77682,23 @@ covers43_list() {
     # --max-time: esto se consulta al arrancar un juego. Si GitHub se queda
     # colgado, el juego NO se espera: se tira sin carátula y ya.
     #
-    # La API de contenidos devuelve hasta 1000 ficheros por carpeta. De
-    # momento sobra; si algun dia se pasa, habra que ir por la API de arboles.
-    curl -fsSL --max-time 12 \
-        "https://api.github.com/repos/$WPROTON_REPO/contents/covers_43" 2>/dev/null \
-        | tr -d '\n' | tr '{' '\n' \
-        | awk -F'"' '
-            {
-                nom = ""; tam = 0
-                for (i = 1; i < NF; i++) if ($i == "name") { nom = $(i+2); break }
-                if (nom == "") next
-                if (match($0, /"size"[ \t]*:[ \t]*[0-9]+/)) {
-                    t = substr($0, RSTART, RLENGTH); sub(/[^0-9]+/, "", t); tam = t
-                }
-                if (tolower(nom) ~ /\.(png|jpg|jpeg|webp)$/) printf "%s\t%s\n", nom, tam
-            }' \
-        | sort
+    # ESTO IBA POR /contents/covers_43 Y SE SALVO POR LOS PELOS.
+    #
+    # Esa API devuelve como mucho 1000 ficheros por carpeta y no dice que ha
+    # cortado. El 12/12, cuando el mismo tope dejo invisibles 85 perfiles,
+    # covers_43/ tenia 959 caratulas: a cuarenta de que pasara aqui lo mismo,
+    # y el comentario que habia decia "de momento sobra". Como la carpeta solo
+    # crece, se pasa ya por la API de arboles, que es la misma que usan los
+    # perfiles.
+    repo_carpeta_listar covers_43 | covers43_solo_imagenes
+}
+
+covers43_solo_imagenes() {
+    # De la lista de la carpeta, lo que es una imagen -> "nombre<TAB>bytes".
+    #
+    # Aqui se usa el TAMAÑO y no el sha, y no es un descuido: sirve para
+    # decirle al usuario cuanto va a descargar ANTES de empezar.
+    awk -F'\t' '{ n = tolower($1); if (n ~ /\.(png|jpg|jpeg|webp)$/) printf "%s\t%s\n", $1, $3 }'
 }
 
 
