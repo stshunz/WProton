@@ -1,0 +1,118 @@
+{
+  "wproton_para": "Enclave",
+  "actions_player1": [
+    {
+      "trigger": [
+        "hotkey",
+        "start"
+      ],
+      "type": "key",
+      "target": [
+        "KEY_LEFTALT",
+        "KEY_F4"
+      ]
+    },
+    {
+      "trigger": "pageup",
+      "type": "key",
+      "target": [
+        "KEY_LEFTSHIFT",
+        "KEY_E"
+      ]
+    },
+    {
+      "trigger": "l3",
+      "type": "key",
+      "target": [
+        "KEY_LEFTSHIFT",
+        "KEY_Q"
+      ]
+    },
+    {
+      "trigger": "up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "start",
+      "type": "key",
+      "target": "KEY_ENTER"
+    },
+    {
+      "trigger": "select",
+      "type": "key",
+      "target": "KEY_ESC"
+    },
+    {
+      "trigger": "joystick1up",
+      "type": "key",
+      "target": "KEY_W"
+    },
+    {
+      "trigger": "joystick1down",
+      "type": "key",
+      "target": "KEY_S"
+    },
+    {
+      "trigger": "joystick1left",
+      "type": "key",
+      "target": "KEY_A"
+    },
+    {
+      "trigger": "joystick1right",
+      "type": "key",
+      "target": "KEY_D"
+    },
+    {
+      "trigger": "b",
+      "type": "key",
+      "target": "KEY_SPACE"
+    },
+    {
+      "trigger": "a",
+      "type": "key",
+      "target": "KEY_C"
+    },
+    {
+      "trigger": "y",
+      "type": "key",
+      "target": "KEY_F"
+    },
+    {
+      "trigger": "x",
+      "type": "key",
+      "target": "KEY_G"
+    },
+    {
+      "trigger": "pagedown",
+      "type": "key",
+      "target": "KEY_E"
+    },
+    {
+      "trigger": "r3",
+      "type": "key",
+      "target": "KEY_Q"
+    }
+  ],
+  "mouse": {
+    "axis": "joystick2",
+    "click_left": "r2",
+    "speed": 1500,
+    "click_right": "l2"
+  }
+}
