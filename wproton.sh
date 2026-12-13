@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.38"
+WPROTON_VERSION="2.39"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -966,7 +966,7 @@ LANG_DIR="$BASE_DIR/lang"
 # La linea LANG_EN_VERSION la escribe el build aqui, con el hash del
 # contenido de la tabla. Va en linea propia porque asi son todos los
 # marcadores de este fichero, y porque auditoria_final.py los cuenta asi.
-LANG_EN_VERSION="8e2ba81b8dd6"
+LANG_EN_VERSION="c0ac082faa54"
 
 write_lang_en() {
     # El ingles viaja DENTRO de wproton.sh y se escribe en lang/en.json si
@@ -986,6 +986,7 @@ write_lang_en() {
  "(el que elija solo)": "(whichever it picks)",
  "(juego suelto: elegir carpeta o exe...)": "(loose game: choose folder or exe...)",
  "(vacio)": "(empty)",
+ "*** RUNNER NUEVO": "*** NEW RUNNER",
  "-- sin asignar --": "-- unassigned --",
  ".. (subir)": ".. (up)",
  "1280x720": "1280x720",
@@ -1284,7 +1285,7 @@ write_lang_en() {
  "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)": "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)",
  "WineD3D (sin Vulkan)": "WineD3D (no Vulkan)",
  "Xbox": "Xbox",
- "__version__": "8e2ba81b8dd6",
+ "__version__": "c0ac082faa54",
  "aceptar": "accept",
  "arcade - synthwave con efecto CRT": "arcade - synthwave with CRT effect",
  "auto (autorun.cmd / escaneo)": "auto (autorun.cmd / scan)",
@@ -27093,6 +27094,24 @@ menu() {
     fi
     local title="$1"; shift
     [ $# -eq 0 ] && return 1
+    # LAS FILAS VACIAS SE QUITAN AQUI, UNA VEZ Y PARA TODOS LOS MENUS (13/12).
+    #
+    # Varias filas son condicionales y se escriben como un $() que no imprime
+    # nada cuando no toca: los trackpads en una maquina que no es una Deck, y
+    # desde hoy el aviso de runner nuevo en el menu principal.
+    #
+    # El menu grafico ya se saltaba las lineas vacias, asi que el hueco no se
+    # veia y nadie se habia enterado de lo demas: en ZENITY salia una fila en
+    # blanco seleccionable y en el MENU DE TEXTO una linea numerada vacia
+    # ("4) "). Son los respaldos de cuando no arranca el grafico, o sea justo
+    # cuando el usuario ya tiene un problema.
+    #
+    # Se filtra ANTES de construir WP_ORIG/WP_SHOW, o los indices de la
+    # traduccion no cuadrarian con lo que se pinta.
+    local WP_NOVACIO=() _nvo
+    for _nvo in "$@"; do [ -n "$_nvo" ] && WP_NOVACIO+=("$_nvo"); done
+    [ "${#WP_NOVACIO[@]}" -eq 0 ] && return 1
+    set -- "${WP_NOVACIO[@]}"
     local WP_ORIG=() WP_SHOW=() _o
     if [ "${LANGUAGE:-es}" != "es" ]; then
         for _o in "$@"; do
@@ -46300,6 +46319,26 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 13/12, AL SUBIR A LA 2.39: UNO, Y ESTA VEZ NO ES UN ARREGLO.
+    #
+    # Se rompe la racha de dos avisos seguidos anunciando un arreglo, que no
+    # era lo normal y asi queda dicho. Esto es una novedad de las de siempre:
+    # algo que antes no se veia y ahora se ve.
+    #
+    # EL PUNTO DICE DONDE SE AVISA, no que exista el aviso. El aviso llevaba
+    # tiempo hecho; lo que cambia es que estaba enterrado en un submenu y ahora
+    # sale en el menu principal. Para quien lo usa, eso es lo nuevo: antes
+    # habia que entrar a buscarlo y podia pasar meses sin que nadie lo viera.
+    #
+    # FUERA EL DE LA 2.38: esa se publico anoche -Dani la pidio para que la
+    # gente no se quedara sin los perfiles- asi que su punto ya lo han leido y
+    # pasa a la lista negra.
+    #
+    # Y LO DE LAS FILAS VACIAS EN ZENITY Y EN EL MENU DE TEXTO NO ENTRA, por el
+    # criterio de siempre: es un arreglo que no se ve -y encima en los menus de
+    # respaldo, que la mayoria no llega a usar nunca-. Va contado en
+    # NOVEDADES-2.39.md.
+    #
     # 12/12 (de madrugada), AL SUBIR A LA 2.38: OTRO ARREGLO COMO PUNTO, Y VA
     # EL SEGUNDO SEGUIDO.
     #
@@ -46652,7 +46691,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Ya se descargan los perfiles y caratulas que antes no aparecian.
+  Si hay un GE-Proton o un Wine nuevo, se avisa en el menu principal.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -86730,11 +86769,35 @@ runner_aviso_alguno() {
     # TEXTO. Imprimiendo el nombre, la fila es siempre
     # "*** RUNNER NUEVO: <nombre> *** >>", un patron la coge entera y encima
     # dice QUE hay nuevo, que es lo que uno quiere saber antes de entrar.
-    local fam n
+    # 13/12: Y AHORA RESUME LAS TRES, PORQUE SE PINTA EN EL MENU PRINCIPAL.
+    #
+    # Devolvia el primero que encontraba y paraba. Dentro de "Runners y
+    # herramientas" eso bastaba: la pantalla de debajo tiene una fila por
+    # familia con su marca, asi que lo que faltaba se veia al entrar.
+    #
+    # En el menu principal no se ve nada mas, asi que "RUNNER NUEVO:
+    # GE-Proton10-15" con un Wine nuevo tambien esperando era una verdad a
+    # medias: habria que entrar para enterarse de que hay dos.
+    #
+    # EL PREFIJO NO SE TOCA, Y ESO NO ES UN DETALLE DE ESTILO. El manejador
+    # coge la fila con "*** RUNNER NUEVO"*, asi que un plural -"RUNNERS
+    # NUEVOS"- habria dejado la fila SIN MANEJADOR: pulsarla no haria nada y
+    # el aviso se quedaria ahi para siempre. Es el fallo exacto que reporto un
+    # tester y que esta contado aqui arriba. Por eso el recuento va DETRAS del
+    # nombre -"GE-Proton10-15 (+1 mas)"- y el principio de la fila es siempre
+    # el mismo.
+    local fam n primero="" otros=0
     for fam in ge umu wine; do
-        n="$(runner_hay_nuevo "$fam")" && { printf '%s' "$n"; return 0; }
+        n="$(runner_hay_nuevo "$fam")" || continue
+        if [ -z "$primero" ]; then primero="$n"; else otros=$((otros+1)); fi
     done
-    return 1
+    [ -n "$primero" ] || return 1
+    if [ "$otros" -gt 0 ]; then
+        printf '%s (+%d mas)' "$primero" "$otros"
+    else
+        printf '%s' "$primero"
+    fi
+    return 0
 }
 
 runner_etiqueta_instalada() {
@@ -86861,6 +86924,26 @@ main_menu() {
                "Ver el registro de la última sesión" \
                "$(_nv="$(update_hay_nueva)" && printf '*** ACTUALIZAR A v%s ***' "$_nv" \
                   || printf 'Buscar actualizaciones [v%s]' "$WPROTON_VERSION")" \
+               # EL AVISO DE RUNNER NUEVO, DEBAJO DEL DE WProton (13/12).
+               #
+               # Lo pidio Dani: "cuando haya una version de Proton GE o Wine
+               # que se muestre en el principal debajo de la actualizacion de
+               # WProton". El aviso ya existia, pero solo DENTRO de "Runners y
+               # herramientas", o sea que para verlo habia que entrar a
+               # buscarlo. Un GE-Proton nuevo podia estar meses sin que nadie
+               # se enterara.
+               #
+               # SI NO HAY NADA NUEVO, LA FILA NO EXISTE: el $() queda vacio y
+               # menu() se salta las lineas vacias (lo mismo que hace la fila
+               # de los trackpads en una maquina que no es una Deck). Una fila
+               # fija diciendo "no hay runners nuevos" seria una linea mas que
+               # leer cada vez para no decir nada.
+               #
+               # NO HAY MANEJADOR NUEVO: main_dispatch es el mismo para todos
+               # los menus y ya atiende "*** RUNNER NUEVO"*, asi que esta fila
+               # lleva al mismo sitio que la de "Runners y herramientas". Esa
+               # es justo la razon de no inventar aqui otro texto.
+               "$(_nr="$(runner_aviso_alguno)" && printf '*** RUNNER NUEVO: %s *** >>' "$_nr")" \
                "Salir")
         local sel
         # Con X se configura el juego de "Jugar al ultimo" sin abrir la lista
