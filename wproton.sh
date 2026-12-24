@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.39"
+WPROTON_VERSION="2.40"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -3049,13 +3049,17 @@ print('OK idx=%s appid=%d' % (idx, appid))
 SAEOF
 }
 
-# EL INTERRUPTOR GLOBAL DE STEAM INPUT SE QUITO (estuvo aqui una tarde).
+# EL INTERRUPTOR DE STEAM INPUT SE QUITO (estuvo aqui una tarde).
 #
 # Escribia UseSteamControllerConfig en el localconfig.vdf de Steam. Funcionaba,
 # pero no servia para lo que hacia falta, por dos motivos de fondo:
 #
 #   1. Steam guarda ese ajuste POR APLICACION, y para Steam la aplicacion es
 #      WProton entero. No hay forma de aplicarlo a tres juegos y no al resto.
+#      >> MATIZ DEL 15/12: hoy cada juego anadido a Steam tiene SU atajo y SU
+#      >> appid, asi que el ajuste SI podria ser por juego. Se llego a montar y
+#      >> se quito a peticion de Dani: el motivo 2 es el que mata la idea, no
+#      >> este. Ver COMPATIBILIDAD.md antes de volver a intentarlo.
 #   2. Steam reescribe localconfig.vdf al cerrarse con lo que tiene en memoria,
 #      asi que hay que editarlo con Steam CERRADO. Desde el modo Juego, que es
 #      donde se juega, no se puede.
@@ -12522,9 +12526,9 @@ pygame_available() {
 
 write_menu_pygame() {
     # Reescribir solo si falta o es de otra versión (I/O gratis en cada menu)
-    grep -q "WPROTON_HELPER menu_pygame.py 4100cc7d4c94" "$MENU_PYGAME_PY" 2>/dev/null && return 0
+    grep -q "WPROTON_HELPER menu_pygame.py 6939036d7618" "$MENU_PYGAME_PY" 2>/dev/null && return 0
     cat > "$MENU_PYGAME_PY" <<'PGEOF'
-# WPROTON_HELPER menu_pygame.py 4100cc7d4c94
+# WPROTON_HELPER menu_pygame.py 6939036d7618
 #!/usr/bin/env python3
 # WProton - menus con mando
 #
@@ -17044,7 +17048,7 @@ _TEMAS = {
     # bosque, que con el azul hace mas contraste que con el dorado.
     'navidad_25': {'bg': (10, 24, 18), 'p1': (150, 215, 255), 'p2': (96, 162, 255),
                    'sube': True,  'n': 22, 'forma': 'luciernaga',
-                   'w': (255, 214, 102), 'letras': (118, 182, 94)},  # dorado + verde tunica
+                   'w': (255, 198, 11), 'letras': (74, 158, 52)},   # dorado vivo + verde tunica
     'finde_anyo': {'bg': (14, 14, 30), 'p1': (255, 214, 102), 'p2': (120, 220, 255),
                    'sube': True,  'n': 30,
                    'w': (255, 214, 102), 'letras': (240, 248, 255)}, # dorado + blanco
@@ -17089,15 +17093,23 @@ def _glow_surf(col, r, nivel):
     capas = 6
     for i in range(capas, 0, -1):
         rad = max(1, int(r * 3 * i / capas))
-        alfa = int((70.0 * (1.0 - (i - 1) / float(capas)) ** 2 + 6) * fuerza)
+        alfa = int((155.0 * (1.0 - (i - 1) / float(capas)) ** 2 + 14) * fuerza)
         try:
             pygame.draw.circle(sup, (col[0], col[1], col[2], alfa), (c, c), rad)
         except Exception:
             pass
     # El punto de luz del centro, que es lo que hace que parezca un bicho y no
     # una mancha.
+    #
+    # EL NUCLEO VA TENIDO, NO BLANCO. Era (238, 250, 255) -blanco de verdad- y
+    # con un radio de dos o tres pixeles ese blanco ERA la luciernaga entera:
+    # el color solo vivia en un halo de seis pixeles alrededor. De ahi el "no
+    # se aprecia ni de que color son". Ahora el centro es el color subido de
+    # brillo, que sigue pareciendo una luz encendida pero conserva el tono.
+    nucleo = (min(255, col[0] + 45), min(255, col[1] + 45), min(255, col[2] + 45))
     try:
-        pygame.draw.circle(sup, (238, 250, 255, int(235 * fuerza)), (c, c), max(1, r))
+        pygame.draw.circle(sup, (nucleo[0], nucleo[1], nucleo[2], int(235 * fuerza)),
+                           (c, c), max(1, r))
     except Exception:
         pass
     _GLOW[clave] = sup
@@ -17123,7 +17135,11 @@ def _dibuja_particulas(screen, W, H):
                            # dorada subiendo no parece un bicho, parece nieve.
                            random.uniform(0.12, 0.45) if luci
                            else random.uniform(0.4, 1.8),     # velocidad
-                           random.randint(2, 3) if luci
+                           # LAS LUCIERNAGAS, GRANDES. Con radio 2-3 el halo
+                           # medía seis pixeles y a un metro de la tele no se
+                           # distinguia de una mota de polvo: "no se aprecia ni
+                           # de que color son".
+                           random.randint(7, 11) if luci
                            else random.randint(2, 4),         # radio
                            random.random() < 0.5,             # color 1 o 2
                            random.randint(0, 39)])            # fase del parpadeo
@@ -46319,6 +46335,31 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 21/12, AL SUBIR A LA 2.40: LA LINEA GENERICA, Y ES LA PRIMERA VEZ.
+    #
+    # Lo dijo Dani al pedir la version: "en novedades de la version seran
+    # Arreglos menores en el codigo". Es el criterio de siempre llevado a su
+    # caso: "los arreglos internos no se anuncian, como mucho una linea
+    # generica de cambios menores".
+    #
+    # POR QUE AQUI SI, cuando la 2.38 anuncio un arreglo con todas las letras:
+    # aquel dejaba a la gente sin 85 perfiles y no se arreglaba solo. Este
+    # -los enlaces colgados de Program Files- se repara SOLO al abrir el juego,
+    # sin que el usuario tenga que hacer ni saber nada. Un punto que no pide
+    # nada a quien lo lee no es una novedad para el, es ruido.
+    #
+    # EL DETALLE NO SE PIERDE: va entero en NOVEDADES-2.40.md, que es donde
+    # mira quien tiene un juego que no le arranca. La linea generica sin
+    # fichero detras seria no decir nada; con el fichero es no marear.
+    #
+    # FUERA EL DE LA 2.39: esa se publico el 13/12, asi que su punto -el aviso
+    # de runner nuevo- ya lo han leido y pasa a la lista negra.
+    #
+    # Y LO DEL DIA 25 NO SE MENCIONA. Sigue siendo sorpresa: la version sale
+    # para que el logo este puesto el dia 25, pero de cara al publico esto es
+    # una version de arreglos. El guardia de prueba_novedades.sh (seccion
+    # 4 bis) lo vigila en MANUAL.md y en todos los NOVEDADES-*.md.
+    #
     # 13/12, AL SUBIR A LA 2.39: UNO, Y ESTA VEZ NO ES UN ARREGLO.
     #
     # Se rompe la racha de dos avisos seguidos anunciando un arreglo, que no
@@ -46691,7 +46732,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Si hay un GE-Proton o un Wine nuevo, se avisa en el menu principal.
+  Arreglos menores en el codigo.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -54452,19 +54493,42 @@ prefijo_hacer_portable() {
     # con error=80 (ERROR_FILE_EXISTS), porque UN ENLACE COLGADO SIGUE
     # "EXISTIENDO" para quien intenta crear el fichero encima.
     #
-    # SOLO SE TOCA drive_c/windows Y dosdevices. NADA MAS.
+    # QUE CARPETAS SE TOCAN, Y POR QUE NO ES "drive_c/windows" Y YA (16/12).
     #
-    # La primera version barria el prefijo ENTERO quitando todo enlace absoluto
-    # que saliera de el, y se llevo por delante algo que WProton pone a
-    # proposito: drive_c/users/steamuser/AppData es un ENLACE al archivo
-    # montado, para no duplicar cientos de megas. Al convertirlo en carpeta
-    # vacia, el juego arrancaba pero sin sus datos: exactamente lo que se
-    # perdio con Sonic Time Twisted el 19/09, que lleva prefijo propio
+    # Aqui ponia "SOLO SE TOCA drive_c/windows Y dosdevices. NADA MAS", con
+    # este razonamiento: "los enlaces problematicos estan todos en
+    # drive_c/windows -son los del runner-". **Esa frase era falsa**, y costo
+    # tres dias de diagnostico equivocado.
+    #
+    # Lo encontro Dani el 16/12, en un .wsquashfs con prefijo hecho en un PC
+    # x86 con GE-Proton11-17: quedaron 14 enlaces colgados en
+    # drive_c/Program Files*, apuntando al runner del equipo de origen. Uno de
+    # ellos, Common Files/System/ADO/msado15.dll. Proton intentaba crear el
+    # fichero, se encontraba el enlace colgado, y:
+    #
+    #   FileExistsError: msado15.dll
+    #
+    # Por eso fallaban IGUAL CachyOS y GE: no era cosa de los Proton nuevos
+    # -que es donde estuvimos mirando-, era un enlace colgado en una carpeta
+    # que esta limpieza no miraba.
+    #
+    # El runner no pone sus cosas solo en windows: pone tambien las de
+    # Program Files -ADO, Internet Explorer, Windows Media Player-, ProgramData
+    # y las carpetas de VR. Todas con enlaces absolutos a su propia ruta.
+    #
+    # LO QUE SI SIGUE EN PIE ES POR QUE NO SE BARRE EL PREFIJO ENTERO.
+    #
+    # La primera version de todo esto barria el prefijo ENTERO quitando todo
+    # enlace absoluto que saliera de el, y se llevo por delante algo que
+    # WProton pone a proposito: drive_c/users/steamuser/AppData es un ENLACE al
+    # archivo montado, para no duplicar cientos de megas. Al convertirlo en
+    # carpeta vacia, el juego arrancaba pero sin sus datos: exactamente lo que
+    # se perdio con Sonic Time Twisted el 19/09, que lleva prefijo propio
     # PRECISAMENTE por lo que hay en AppData/Local.
     #
-    # Los enlaces problematicos estan todos en drive_c/windows -son los del
-    # runner- y en dosdevices. Fuera de ahi no hay nada que arreglar y si mucho
-    # que romper. Una limpieza no debe pasearse por donde no la han llamado.
+    # Asi que la lista de abajo es el TERRITORIO DEL RUNNER, y drive_c/users
+    # NO esta en ella y no va a estar: ahi manda WProton. Lo que se amplia es
+    # donde mira, no el criterio de que se borra.
     # DOS SITUACIONES DISTINTAS, Y HASTA EL 18-11-2026 ESTABAN MEZCLADAS.
     #
     # $2 = modo:
@@ -54506,7 +54570,20 @@ prefijo_hacer_portable() {
     local pfx="${1:-}" modo="${2:-portatil}" pfx_real l dest n=0 ndd=0
     [ -d "$pfx" ] || return 1
     pfx_real="$(cd "$pfx" 2>/dev/null && pwd -P)" || return 1
-    if [ -d "$pfx/drive_c/windows" ]; then
+    # Las carpetas del runner que existan, con el nombre que tengan en disco:
+    # un prefijo hecho en Wine a secas puede traer "Program Files" y otro
+    # "PROGRAM FILES", asi que se comparan en minusculas y se usa el nombre
+    # real. Con espacios dentro, de ahi el array.
+    local raices=() _d _b
+    for _d in "$pfx"/drive_c/*/; do
+        [ -d "$_d" ] || continue
+        _b="$(basename "$_d")"
+        case "$(printf '%s' "$_b" | tr 'A-Z' 'a-z')" in
+            windows|programdata|openxr|vrclient|'program files'|'program files (x86)')
+                raices+=("$pfx/drive_c/$_b") ;;
+        esac
+    done
+    if [ "${#raices[@]}" -gt 0 ]; then
         while IFS= read -r l; do
             [ -n "$l" ] || continue
             dest="$(readlink "$l" 2>/dev/null)" || continue
@@ -54517,7 +54594,7 @@ prefijo_hacer_portable() {
             [ "$modo" = en_uso ] && [ -e "$l" ] && continue
             rm -f "$l" 2>/dev/null && n=$((n+1))
         done <<EOFPORT
-$(find "$pfx/drive_c/windows" -type l 2>/dev/null)
+$(find "${raices[@]}" -type l 2>/dev/null)
 EOFPORT
     fi
     # DOSDEVICES, REHECHO EN RELATIVO.
@@ -83378,7 +83455,13 @@ cfg_ap_ficha() {
 
 Si el icono no aparece al momento, actualiza la vista del
 escritorio (F5)." ;;
-        "Añadir este juego a Steam")
+        # GLOB, NO TEXTO EXACTO: en el modo Juego la fila se llama "Añadir este
+        # juego a Steam (solo en modo Escritorio)" y con el texto exacto no la
+        # cogia NADIE. Se pulsaba y no pasaba absolutamente nada: ni el juego
+        # anadido ni el aviso de por que no se puede. Lo explica
+        # steam_se_puede_tocar, al que llama add_game_to_steam, pero para que
+        # lo explique hay que llegar hasta el.
+        "Añadir este juego a Steam"*)
             add_game_to_steam "$squash" "$gid" ;;
         "Completado:"*)
             COMPLETADO=$((1-${COMPLETADO:-0}))
