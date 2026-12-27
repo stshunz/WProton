@@ -54,7 +54,7 @@ set -u  # (NO set -e: la limpieza controlada es nuestra, leccion de update.sh)
 # ----------------------------------------------------------------------------
 # VERSION de WProton (nomenclatura: 0.5 -> 0.51 -> 0.52... salto grande -> 0.6)
 # ----------------------------------------------------------------------------
-WPROTON_VERSION="2.40"
+WPROTON_VERSION="2.41"
 # ----------------------------------------------------------------------------
 # EL HOGAR DE VERDAD DEL USUARIO, capturado ANTES de que nada lo cambie.
 #
@@ -966,7 +966,7 @@ LANG_DIR="$BASE_DIR/lang"
 # La linea LANG_EN_VERSION la escribe el build aqui, con el hash del
 # contenido de la tabla. Va en linea propia porque asi son todos los
 # marcadores de este fichero, y porque auditoria_final.py los cuenta asi.
-LANG_EN_VERSION="c0ac082faa54"
+LANG_EN_VERSION="50e498bc7ef6"
 
 write_lang_en() {
     # El ingles viaja DENTRO de wproton.sh y se escribe en lang/en.json si
@@ -999,6 +999,7 @@ write_lang_en() {
  "<< Aceptar": "<< OK",
  "<< Cancelar": "<< Cancel",
  "<< Volver": "<< Back",
+ ">> CONVERTIR A CARPETA <<": ">> CONVERT TO FOLDER <<",
  ">> EMPAQUETAR A WSQUASHFS <<": ">> PACK TO WSQUASHFS <<",
  ">> IMPORTAR ESTA CARPETA <<": ">> IMPORT THIS FOLDER <<",
  ">> JUGAR AHORA <<": ">> PLAY NOW <<",
@@ -1285,7 +1286,7 @@ write_lang_en() {
  "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)": "Wine-LG [wine] - Castro-Fidel (PortWINE / PortProton)",
  "WineD3D (sin Vulkan)": "WineD3D (no Vulkan)",
  "Xbox": "Xbox",
- "__version__": "c0ac082faa54",
+ "__version__": "50e498bc7ef6",
  "aceptar": "accept",
  "arcade - synthwave con efecto CRT": "arcade - synthwave with CRT effect",
  "auto (autorun.cmd / escaneo)": "auto (autorun.cmd / scan)",
@@ -12526,9 +12527,9 @@ pygame_available() {
 
 write_menu_pygame() {
     # Reescribir solo si falta o es de otra versión (I/O gratis en cada menu)
-    grep -q "WPROTON_HELPER menu_pygame.py 6939036d7618" "$MENU_PYGAME_PY" 2>/dev/null && return 0
+    grep -q "WPROTON_HELPER menu_pygame.py 83d28259e58b" "$MENU_PYGAME_PY" 2>/dev/null && return 0
     cat > "$MENU_PYGAME_PY" <<'PGEOF'
-# WPROTON_HELPER menu_pygame.py 6939036d7618
+# WPROTON_HELPER menu_pygame.py 83d28259e58b
 #!/usr/bin/env python3
 # WProton - menus con mando
 #
@@ -14752,6 +14753,8 @@ AYUDAS_ES = [
      'Borra lo que el juego ha escrito. OJO: ahi estan las partidas guardadas.'),
     ('Comprobar el archivo y ver cuanto ocupa',
      'Verifica que el wsquashfs esta entero y dice lo que ocupa.'),
+    ('CONVERTIR A CARPETA',
+     'Saca el wsquashfs a una carpeta, con sus partidas si quieres. Carga mas rapido y ocupa mas.'),
     ('Comprobar lo descargado',
      'Comprueba las huellas SHA-256 de lo descargado, por si algo vino a medias.'),
     ('Partidas guardadas',
@@ -21981,10 +21984,10 @@ $(grep -iE 'error|no matching|failed' "$pipout" | tail -n 3)"
 
 write_menu_qt() {
     qt_available || return 1
-    grep -q "WPROTON_HELPER menu_qt.py 315fb3863c66" "$MENU_QT_PY" 2>/dev/null && return 0
+    grep -q "WPROTON_HELPER menu_qt.py 4f8b2f094d10" "$MENU_QT_PY" 2>/dev/null && return 0
     mkdir -p "$RUNTIME_DIR" 2>/dev/null
     cat > "$MENU_QT_PY" <<'QTEOF'
-# WPROTON_HELPER menu_qt.py 315fb3863c66
+# WPROTON_HELPER menu_qt.py 4f8b2f094d10
 # WPROTON_HELPER menu_qt.py da22b8543e9c
 #!/usr/bin/env python3
 # WProton - menus con mando (Qt)
@@ -22964,6 +22967,8 @@ AYUDAS_ES = [
      'Borra lo que el juego ha escrito. OJO: ahi estan las partidas guardadas.'),
     ('Comprobar el archivo y ver cuanto ocupa',
      'Verifica que el wsquashfs esta entero y dice lo que ocupa.'),
+    ('CONVERTIR A CARPETA',
+     'Saca el wsquashfs a una carpeta, con sus partidas si quieres. Carga mas rapido y ocupa mas.'),
     ('Comprobar lo descargado',
      'Comprueba las huellas SHA-256 de lo descargado, por si algo vino a medias.'),
     ('Partidas guardadas',
@@ -46335,6 +46340,31 @@ Que cumplas muchos mas.
     # Hay una suite (prueba_novedades.sh) que comprueba que cada punto es UNA
     # linea, que no se pasa de catorce y que no reaparece lo de los prefijos.
     #
+    # 27/12, AL SUBIR A LA 2.41: CORTO Y CLARO, QUE ES LO QUE PIDIO DANI.
+    #
+    # La version la pidio al confirmarlo el tester -"ha salido bien, subimos a
+    # las 2.41 con este fix"-, y el punto lo escribi primero asi:
+    #
+    #   "Las caratulas ya no esperan a que arranques el juego por primera vez."
+    #
+    # Dani: "el aviso no se entiende bien, yo lo dejaria en correccion menor en
+    # la descarga de caratulas". Y tiene razon: esa frase obliga a saber que
+    # antes la caratula dependia de por donde hubieras entrado, y quien no lo
+    # supiera se queda igual. Un aviso de pantalla no es el sitio para explicar
+    # un fallo; es el sitio para decir que se ha tocado.
+    #
+    # LA LECCION PARA EL PROXIMO: lo que se nota NO es lo mismo que lo que se
+    # entiende leyendo una linea suelta. "Ya no esperan a que arranques el
+    # juego" describe bien el cambio y aun asi no se entiende sin el contexto
+    # que el usuario no tiene. El detalle va en NOVEDADES-2.41.md, que es donde
+    # se puede contar entero.
+    #
+    # ESTE SI PASARA A LA LISTA NEGRA cuando salga la 2.42, y no es el caso de
+    # la 2.40: aquella era "Arreglos menores en el codigo", una linea GENERICA
+    # hecha para repetirse cuando una version no tenga nada que contar, y
+    # meterla en la lista seria prohibirse usarla nunca mas. Esta nombra las
+    # caratulas, asi que es de una version concreta y se retira como las demas.
+    #
     # 21/12, AL SUBIR A LA 2.40: LA LINEA GENERICA, Y ES LA PRIMERA VEZ.
     #
     # Lo dijo Dani al pedir la version: "en novedades de la version seran
@@ -46732,7 +46762,7 @@ GRACIAS A LOS TESTERS
 
 NOVEDADES DE LA $WPROTON_VERSION
 
-  Arreglos menores en el codigo.
+  Correccion menor en la descarga de caratulas.
 
   Lo demas, en las novedades del repositorio."
     return 0
@@ -77916,17 +77946,60 @@ covers43_match() {
 }
 
 url_escapar() {
-    # Un trozo de ruta listo para una URL.
+    # Un trozo de ruta listo para una URL. EN SHELL, SIN PYTHON (27/12).
     #
-    # Si el nombre no tiene nada que escapar -lo normal- sale tal cual y no se
-    # despierta a Python: esto corre al arrancar un juego.
-    local s="${1:-}" e
+    # ESTO ERA UN FALLO DE VERDAD Y COSTO UNA TARDE.
+    #
+    # Antes llamaba a urlencode_py -o sea a ficha.py- y remataba asi:
+    #
+    #     e="$(urlencode_py "$s")"
+    #     printf '%s' "${e:-$s}"
+    #
+    # O sea que SI PYTHON NO CONTESTABA, devolvia el nombre SIN ESCAPAR. Y un
+    # nombre sin escapar con un espacio dentro no es que de 404: curl ni
+    # siquiera lo intenta, lo rechaza el mismo con
+    #
+    #     curl: (3) URL rejected: Malformed input to a URL function
+    #
+    # Comprobado: la URL escapada de "Star Fox Recompiled.png" baja 586 KB con
+    # un 200, y la misma sin escapar no sale de casa.
+    #
+    # Y AHI ESTA LA ASIMETRIA QUE REPORTO EL TESTER -"me baja el profile pero
+    # la caratula no"-, que parecia cosa del emparejamiento y no lo era:
+    #
+    #   - Los perfiles se llaman "Star_Fox_Recompiled.conf": solo letras,
+    #     numeros, puntos y guiones bajos. url_escapar ni los toca, sale por el
+    #     atajo de arriba y la descarga va bien SIEMPRE.
+    #   - Las caratulas se llaman "Star Fox Recompiled.png", CON ESPACIOS. Esas
+    #     pasan por Python, y si Python falla se quedan sin escapar y no bajan.
+    #
+    # Mismo repositorio, misma red, mismo curl: lo unico distinto es que unos
+    # nombres necesitan escaparse y otros no.
+    #
+    # Asi que se escapa aqui, en shell, y se acaba la dependencia: esto corre al
+    # arrancar un juego y no tiene por que depender de que un ayudante de Python
+    # este escrito y arranque.
+    #
+    # BYTE A BYTE, CON LC_ALL=C. Los nombres vienen en UTF-8 y hay caratulas con
+    # tildes. Recorriendo CARACTERES, un acento de dos bytes se escaparia solo a
+    # medias y la URL saldria rota -que es peor que no escapar, porque el 404
+    # llega de lejos y cuesta mas de entender-. En C cada vuelta es un byte, que
+    # es justo lo que pide una URL.
+    local s="${1:-}"
     case "$s" in
         *[!A-Za-z0-9._~-]*) ;;
         *) printf '%s' "$s"; return 0 ;;
     esac
-    e="$(urlencode_py "$s")"
-    printf '%s' "${e:-$s}"
+    LC_ALL=C awk -v s="$s" '
+        BEGIN {
+            for (i = 0; i < 256; i++) orden[sprintf("%c", i)] = i
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c ~ /^[A-Za-z0-9._~-]$/) printf "%s", c
+                else printf "%%%02X", orden[c]
+            }
+        }'
 }
 
 es_imagen() {
@@ -78008,7 +78081,7 @@ covers43_offer_for() {
         return 1
     fi
     covers43_index_refresh || return 1
-    if ! cand="$(covers43_match "$gid")"; then
+    if ! cand="$(covers43_match_con_perfil "$gid")"; then
         # Lo mismo que con los perfiles: una carátula subida hoy no puede
         # esperar a mañana. Si la lista era de antes, se pide una nueva y se
         # vuelve a buscar, una sola vez por sesion.
@@ -78017,7 +78090,7 @@ covers43_offer_for() {
             log "covers_43: '$gid' (clave '$(nombre_clave "$gid")') no esta en la lista guardada; se pide una nueva por si se acaba de subir"
             COVERS43_REFRESCADO=1
             covers43_index_refresh forzar || true
-            cand="$(covers43_match "$gid")" || cand=""
+            cand="$(covers43_match_con_perfil "$gid")" || cand=""
         fi
         if [ -z "$cand" ]; then
             log "covers_43: no hay carátula para '$gid' (clave buscada: '$(nombre_clave "$gid")', $(wc -l < "$COVERS43_INDEX" 2>/dev/null || echo 0) carátulas en la lista)"
@@ -78173,6 +78246,168 @@ EOFCL
     return 0
 }
 
+covers43_match_con_perfil() {
+    # LA CARATULA DE UN JUEGO: por su nombre, y si no, POR EL DE SU PERFIL.
+    #
+    # DE DONDE SALE (27/12). Dani, sobre el Star Fox del tester:
+    #
+    #   "tiene que hacerlo de forma automatica, si el fichero de configuracion
+    #    se llama asi, tiene que descargar el fichero correcto, hacerlo a mano
+    #    no es una opcion"
+    #
+    # Y tiene razon, porque el dato ya lo teniamos y no se estaba usando.
+    #
+    # El juego del tester se llama "Remake" en su maquina; en el repositorio no
+    # hay ninguna caratula con esa palabra, asi que por el nombre del fichero no
+    # habia forma. PERO SU PERFIL DE LA COMUNIDAD SI BAJO -eso era justo lo raro
+    # que reportaba-, y la marca de ese perfil guarda COMO SE LLAMA EL JUEGO EN
+    # EL REPOSITORIO: Star_Fox_Recompiled.conf. Que es, letra por letra, el
+    # nombre de la caratula que hay: "Star Fox Recompiled.png".
+    #
+    # O sea que en cuanto un juego tiene perfil de la comunidad, WProton YA SABE
+    # su nombre canonico. Buscar la caratula solo por el nombre del fichero
+    # local era tirar esa informacion a la basura.
+    #
+    # EL EMPAREJAMIENTO NO SE AFLOJA. No se parecen mas nombres entre si: se
+    # busca por una clave DISTINTA, que viene de un fichero que el usuario (o el
+    # emparejamiento de perfiles) ya dio por bueno para ese juego. Un "Remake"
+    # sin perfil sigue sin coger la caratula del "Recompiled", y eso esta bien.
+    local gid="${1:-}" cand nom
+    [ -n "$gid" ] || return 1
+    if cand="$(covers43_match "$gid")" && [ -n "$cand" ]; then
+        printf '%s' "$cand"
+        return 0
+    fi
+    community_marca_leer "$gid" || return 1
+    [ -n "$WP_CM_NOMBRE" ] || return 1
+    nom="${WP_CM_NOMBRE%.conf}"
+    # Si el perfil se llama igual que el juego, ya ha fallado arriba: repetirlo
+    # seria recorrer las mil caratulas dos veces para el mismo resultado.
+    [ "$(nombre_clave "$nom")" != "$(nombre_clave "$gid")" ] || return 1
+    cand="$(covers43_match "$nom")" || return 1
+    [ -n "$cand" ] || return 1
+    log "covers_43: '$gid' no tiene caratula por su nombre, pero su perfil es '$WP_CM_NOMBRE' -> $cand"
+    printf '%s' "$cand"
+    return 0
+}
+
+
+covers43_elegir_a_mano() {
+    # BUSCAR Y ELEGIR UNA CARATULA 4:3 DEL REPOSITORIO, A MANO. $1 = gid.
+    #
+    # DE DONDE SALE ESTO (27/12). Un tester:
+    #
+    #   "lo que podias mirar es porque en wproton no baja la caratula del star
+    #    fox remake y si baja la config de la comunidad"
+    #
+    # La caratula ESTABA en el repositorio -hay tres del Star Fox: "Star Fox
+    # Recompiled.png", "StarFox Enhanced.png" y "Starfox 64 Recompiled.png"-.
+    # Lo que no hay es ninguna que se llame "Remake", y "Remake" no es una
+    # version ni un grupo de descarga, asi que la regla de la coletilla la
+    # rechaza con razon: antes sin caratula que con la de otro juego.
+    #
+    # Y AQUI ESTABA EL FALLO DE VERDAD, que no es el emparejamiento.
+    #
+    # "Carátula 4:3: descargarla del repositorio" decia ser la opcion MANUAL, y
+    # no lo era: llamaba al MISMO covers43_match que ya habia fallado solo. O
+    # sea que no podia hacer nada que no hiciera el automatico, y cuando no
+    # encontraba nada soltaba:
+    #
+    #   "El repositorio todavía no tiene carátula 4:3 para: <juego>"
+    #
+    # que con 1.030 caratulas dentro es sencillamente FALSO, y encima invitaba
+    # a proponer una que probablemente ya estaba subida. El usuario se queda
+    # sin la caratula Y creyendo que no existe.
+    #
+    # Asi que ahora lo manual es manual: se busca por el titulo de verdad y se
+    # elige de la lista. Sin clave de API y sin salir del programa, que es mas
+    # de lo que se podia hacer hasta hoy -la unica busqueda a mano era la de
+    # SteamGridDB, y esa pide clave-.
+    local gid="${1:-}" busca tmpman nombre bytes sel real n=0
+    local opts=()
+    [ -n "$gid" ] || return 1
+    [ -s "$COVERS43_INDEX" ] || return 1
+
+    # El nombre del juego trae guiones bajos y puntos; el de la caratula va con
+    # espacios. Se ofrece ya traducido para que el usuario solo tenga que
+    # recortarlo -"Star Fox", y que salgan las tres-.
+    busca="$(ask_text "Buscar carátula 4:3 en el repositorio
+
+Escribe parte del título. Hay $(wc -l < "$COVERS43_INDEX") carátulas." \
+        "$(printf '%s' "$gid" | tr '._' '  ')")" || return 1
+    busca="$(printf '%s' "$busca" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [ -n "$busca" ] || return 1
+
+    # LA BUSQUEDA SE COMPARA EN CLAVE, NO EN CRUDO (27/12).
+    #
+    # La primera version comparaba el texto tal cual, y buscar "Star Fox" NO
+    # encontraba "StarFox Enhanced.png": falta un espacio y ya esta fuera. Para
+    # el usuario eso es lo mismo escrito de dos maneras, y es justo la saga del
+    # caso que trajo el tester. Se usa la MISMA normalizacion que el
+    # emparejamiento automatico -nombre_tabla_claves, de una pasada-, asi que
+    # "Star Fox", "starfox" y "STAR_FOX" encuentran las tres.
+    local clave_busca; clave_busca="$(nombre_clave "$busca")"
+    [ -n "$clave_busca" ] || return 1
+    local tmpclv; tmpclv="$(mktemp)" || return 1
+    cut -f1 "$COVERS43_INDEX" 2>/dev/null \
+        | nombre_tabla_claves 's/\.[^.]*$//' > "$tmpclv"
+    tmpman="$(mktemp)" || { rm -f "$tmpclv"; return 1; }
+    # LA BARRA EN EL NOMBRE, OTRA VEZ. El selector parte las opciones por "|",
+    # asi que un nombre con una barra dejaria media fila y elegiria otra cosa.
+    # Por eso se guarda la pareja "lo que se enseña" / "el fichero de verdad":
+    # es lo mismo que se hizo al anadir varios juegos a Steam.
+    local lclave
+    while IFS="$(printf '\t')" read -r lclave nombre; do
+        [ -n "$lclave" ] || continue
+        [ -n "$nombre" ] || continue
+        case "$lclave" in *"$clave_busca"*) ;; *) continue ;; esac
+        bytes="$(awk -F'\t' -v f="$nombre" '$1==f{print $2; exit}' "$COVERS43_INDEX")"
+        n=$((n+1))
+        [ "$n" -gt 60 ] && continue
+        local et; et="$(printf '%s' "${nombre%.*}" | tr '|' '-')"
+        if [ -n "$bytes" ] && [ "$bytes" -gt 0 ] 2>/dev/null; then
+            et="$et  ($(awk -v b="$bytes" 'BEGIN{printf "%d KB", (b+1023)/1024}'))"
+        fi
+        opts+=("$et")
+        printf '%s\t%s\n' "$et" "$nombre" >> "$tmpman"
+    done < "$tmpclv"
+    rm -f "$tmpclv"
+
+    if [ "$n" = 0 ]; then
+        rm -f "$tmpman"
+        ui_info "Ninguna de las $(wc -l < "$COVERS43_INDEX") carátulas del repositorio
+lleva \"$busca\" en el nombre.
+
+Prueba con menos palabras: para 'Star_Fox_Remake', con 'Star Fox'
+salen todas las que haya de esa saga."
+        return 1
+    fi
+    [ "$n" -gt 60 ] && ui_info "Hay $n carátulas con \"$busca\" en el nombre.
+Se enseñan las 60 primeras; afina la búsqueda si no está entre ellas."
+
+    sel="$(menu "Carátulas con \"$busca\" ($n)" "${opts[@]}" "<< Volver")" \
+        || { rm -f "$tmpman"; return 1; }
+    case "$sel" in ""|"<< Volver"*) rm -f "$tmpman"; return 1 ;; esac
+    # DEL NOMBRE ENSEÑADO AL FICHERO DE VERDAD. substr y no $2: si un nombre
+    # llevara un tabulador, $2 lo cortaria por la mitad y se pediria al
+    # repositorio un fichero que no existe. Es el mismo cuidado que en
+    # covers43_match.
+    real="$(awk -F'\t' -v t="$sel" '$1==t{print substr($0, index($0,"\t")+1); exit}' "$tmpman")"
+    rm -f "$tmpman"
+    [ -n "$real" ] || return 1
+
+    log "covers_43: '$gid' <- '$real' elegida a mano (busqueda: '$busca')"
+    if covers43_fetch "$real" "$gid"; then
+        ui_info "Carátula 4:3 descargada del repositorio:
+
+$real"
+        return 0
+    fi
+    ui_error "No se pudo descargar $real"
+    return 1
+}
+
+
 caratula43_repo_manual() {
     # "Carátula 4:3: descargarla del repositorio", en los ajustes del juego.
     #
@@ -78192,13 +78427,16 @@ caratula43_repo_manual() {
 Comprueba la conexión e inténtalo otra vez."
         return 1
     fi
-    if ! cand="$(covers43_match "$gid")" || [ -z "$cand" ]; then
-        ui_info "El repositorio todavía no tiene carátula 4:3 para:
-
-$gid
-
-Puedes ponerla a mano con 'Carátula: elegir una imagen', o
-proponerla en la carpeta covers_43/ del repositorio."
+    if ! cand="$(covers43_match_con_perfil "$gid")" || [ -z "$cand" ]; then
+        # NO SE DICE YA "el repositorio no la tiene", PORQUE NO SE SABE.
+        #
+        # Lo unico que se sabe es que NINGUNA SE LLAMA COMO EL JUEGO, que no es
+        # lo mismo: el Star Fox del tester tenia tres caratulas en el
+        # repositorio y ninguna decia "Remake". Afirmar que no existe mandaba
+        # al usuario a subir una que ya estaba.
+        if covers43_elegir_a_mano "$gid"; then
+            return 0
+        fi
         return 1
     fi
     previa="$(cover_tipo_real "$gid" 43 2>/dev/null)" || previa=""
@@ -83354,6 +83592,15 @@ en carpeta o montado.
 Si el juego ya es un .wsquashfs, juégalo una vez y vuelve a
 entrar aquí: estará montado y se podrá empaquetar."
             fi ;;
+        ">> CONVERTIR A CARPETA <<")
+            # El juego es un archivo: sacarlo a una carpeta.
+            #
+            # La misma funcion que en "Runners y herramientas", con el fichero
+            # ya puesto: alli pregunta cual, aqui ya se sabe. Todo lo que viene
+            # despues -el aviso de las partidas del overlay, el destino, el
+            # espacio que hace falta- es identico porque es EL MISMO CODIGO, no
+            # una copia.
+            archivos_extraer "$squash" ;;
         ">> EMPAQUETAR A WSQUASHFS <<")
             # El juego es una carpeta: comprimirlo conservando su perfil.
             #
@@ -84745,6 +84992,31 @@ game_config_menu() {
         loading_clear
         log "Configurar $gid: perfiles de la comunidad tardaron $(( $(date +%s) - _t1 ))s"
     fi
+    # Y LA CARATULA, AQUI TAMBIEN (27/12).
+    #
+    # ESTO FALTABA, Y ES EL FALLO QUE REPORTO EL TESTER: "pues me baja el
+    # profile pero la caratula no".
+    #
+    # Lo dijo tal cual y no lo entendi hasta ver su registro: en todo el
+    # arranque no habia NI UNA linea de covers_43. Ninguna. Y el juego se
+    # llamaba 'Star_Fox_Recompiled', o sea exactamente igual que la caratula
+    # que hay en el repositorio -"Star Fox Recompiled.png"-, asi que el
+    # emparejamiento habria acertado a la primera.
+    #
+    # Lo que pasaba es que covers43_offer_for SOLO estaba en el camino de
+    # JUGAR, y el tester entraba por "Ajustes de un juego". Bajaba el perfil
+    # desde ahi, miraba, y no aparecia carátula. Le habria aparecido la primera
+    # vez que lanzara el juego, pero eso ni se adivina ni hay por que esperarlo:
+    # el usuario acaba de traerse la configuracion del juego desde esta misma
+    # pantalla y da por hecho -con razon- que la caratula viene con ella.
+    #
+    # El camino de jugar ya lo decia de su propia pareja de funciones: "son los
+    # dos lados de lo mismo, por eso van juntos". Pues aqui igual.
+    #
+    # VA FUERA DEL if: el perfil solo se ofrece cuando el juego es nuevo, pero
+    # la caratula se mira SIEMPRE. Un juego configurado hace meses tambien tiene
+    # que verla aparecer, y covers43_offer_for ya se calla solo si no hace falta.
+    covers43_offer_for "$gid" || true
     # Si nunca se configuro, pasar por el asistente primero.
     #
     # OJO: si el usuario CANCELA el asistente, antes se volvia al menu
@@ -84778,6 +85050,22 @@ game_config_menu() {
         [ "${IS_GAMESCOPE:-0}" = 1 ] && gs_row="Gamescope anidado (solo si no vuelve al menu): $(onoff "${NESTED_GAMESCOPE:-0}")"
         local pack_row=""
         [ -d "$squash" ] && pack_row=">> EMPAQUETAR A WSQUASHFS <<"
+        # Y LA DE VUELTA, EN EL MISMO SITIO Y CON LA MISMA FORMA (27/12).
+        #
+        # Primero la puse en "Archivo y mantenimiento", y Dani: "igual en
+        # archivo y mantenimiento no es el mejor sitio, tendria que salir en
+        # Ajustes de juego igual que sale la opcion de convertir a wsquashfs".
+        #
+        # Y es lo coherente: son LA MISMA DECISION mirada desde los dos lados
+        # -archivo o carpeta-, y la de ir ya estaba aqui arriba. Enterrar la de
+        # volver un submenu mas abajo obliga a buscarla donde no esta la otra.
+        #
+        # Por eso lleva tambien las mayusculas y las flechas: las dos cambian
+        # el juego ENTERO de formato, que no es lo mismo que tocar un ajuste.
+        # Una de las dos sale siempre, nunca las dos: o es carpeta, o es
+        # archivo.
+        local extraer_row=""
+        [ -f "$squash" ] && extraer_row=">> CONVERTIR A CARPETA <<"
         # LAS FILAS DE WINE NO SALEN EN UN JUEGO DE LINUX.
         #
         # Un tester entro en las opciones de un juego nativo y le pedia elegir
@@ -85038,6 +85326,7 @@ game_config_menu() {
             "$r_comunidad" \
             "Carátula y ficha >>" \
             "$pack_row" \
+            "$extraer_row" \
             "$r_packpfx" \
             "Archivo y mantenimiento >>" \
             "Mandos >>" \
@@ -86581,8 +86870,25 @@ archivos_extraer() {
     # sobre todo NO hace falta ninguna herramienta mas: squashfuse y el driver
     # de dwarfs ya estan, y son los mismos que usa WProton para jugar. Con
     # unsquashfs habria que descargarlo aparte y solo serviria para squashfs.
+    # $1 = imagen YA elegida (opcional). Sin el, se pregunta cual.
+    #
+    # ASI NO HAY DOS CAMINOS QUE HAGAN LO MISMO (27/12). Lo pidio un tester:
+    # "podias poner en las opciones de un juego cuando es wsquashfs que te de
+    # la opcion de descomprimir a carpeta, en lugar de ir a runners y
+    # herramientas". Tenia razon: estando dentro de los ajustes de UN juego,
+    # salir al menu general y volver a buscar ese mismo fichero en un navegador
+    # es dar un rodeo para llegar donde ya estabas.
+    #
+    # Lo que NO se hace es escribir una segunda version de esto para el juego.
+    # Es la misma operacion y el mismo codigo; lo unico que cambia es si hay que
+    # preguntar cual. Dos copias de un extractor serian dos sitios donde
+    # arreglar el dia que algo falle, y este toca partidas guardadas.
     local img dst destino nombre raiz need gid upper con_partidas=0
-    img="$(browse_for_path "Que wsquashfs quieres convertir a carpeta" "$(browse_start "$GAMES_PATH")" play)" || return 0
+    if [ -n "${1:-}" ] && [ -f "$1" ]; then
+        img="$1"
+    else
+        img="$(browse_for_path "Que wsquashfs quieres convertir a carpeta" "$(browse_start "$GAMES_PATH")" play)" || return 0
+    fi
     [ -f "$img" ] || { ui_error "Eso no es un fichero."; return 1; }
     if ! imagen_valida "$img"; then
         ui_error "'$(basename "$img")' no es un wsquashfs
