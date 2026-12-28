@@ -1,0 +1,198 @@
+{
+  "wproton_para": "Street_Fighter_II_Champion_Edition_HD",
+  "actions_player1": [
+    {
+      "trigger": [
+        "hotkey",
+        "start"
+      ],
+      "type": "key",
+      "target": [
+        "KEY_LEFTALT",
+        "KEY_F4"
+      ]
+    },
+    {
+      "trigger": "joystick1up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "joystick1down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "joystick1left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "joystick1right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "select",
+      "type": "key",
+      "target": "KEY_5"
+    },
+    {
+      "trigger": "start",
+      "type": "key",
+      "target": "KEY_1"
+    },
+    {
+      "trigger": "a",
+      "type": "key",
+      "target": "KEY_S"
+    },
+    {
+      "trigger": "b",
+      "type": "key",
+      "target": "KEY_D"
+    },
+    {
+      "trigger": "x",
+      "type": "key",
+      "target": "KEY_W"
+    },
+    {
+      "trigger": "y",
+      "type": "key",
+      "target": "KEY_E"
+    },
+    {
+      "trigger": "pagedown",
+      "type": "key",
+      "target": "KEY_A"
+    },
+    {
+      "trigger": "r2",
+      "type": "key",
+      "target": "KEY_Q"
+    },
+    {
+      "trigger": "pageup",
+      "type": "key",
+      "target": "KEY_A"
+    },
+    {
+      "trigger": "l2",
+      "type": "key",
+      "target": "KEY_Q"
+    }
+  ],
+  "actions_player2": [
+    {
+      "trigger": "up",
+      "type": "key",
+      "target": "KEY_7"
+    },
+    {
+      "trigger": "down",
+      "type": "key",
+      "target": "KEY_8"
+    },
+    {
+      "trigger": "left",
+      "type": "key",
+      "target": "KEY_9"
+    },
+    {
+      "trigger": "right",
+      "type": "key",
+      "target": "KEY_0"
+    },
+    {
+      "trigger": "a",
+      "type": "key",
+      "target": "KEY_K"
+    },
+    {
+      "trigger": "b",
+      "type": "key",
+      "target": "KEY_L"
+    },
+    {
+      "trigger": "x",
+      "type": "key",
+      "target": "KEY_I"
+    },
+    {
+      "trigger": "y",
+      "type": "key",
+      "target": "KEY_O"
+    },
+    {
+      "trigger": "pagedown",
+      "type": "key",
+      "target": "KEY_J"
+    },
+    {
+      "trigger": "pageup",
+      "type": "key",
+      "target": "KEY_J"
+    },
+    {
+      "trigger": "r2",
+      "type": "key",
+      "target": "KEY_U"
+    },
+    {
+      "trigger": "l2",
+      "type": "key",
+      "target": "KEY_U"
+    },
+    {
+      "trigger": "select",
+      "type": "key",
+      "target": "KEY_4"
+    },
+    {
+      "trigger": "start",
+      "type": "key",
+      "target": "KEY_2"
+    },
+    {
+      "trigger": "joystick1up",
+      "type": "key",
+      "target": "KEY_7"
+    },
+    {
+      "trigger": "joystick1down",
+      "type": "key",
+      "target": "KEY_8"
+    },
+    {
+      "trigger": "joystick1left",
+      "type": "key",
+      "target": "KEY_9"
+    },
+    {
+      "trigger": "joystick1right",
+      "type": "key",
+      "target": "KEY_0"
+    }
+  ]
+}
