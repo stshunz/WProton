@@ -1,0 +1,111 @@
+{
+  "wproton_para": "La_Abadia_del_Crimen_Inversus",
+  "actions_player1": [
+    {
+      "trigger": [
+        "hotkey",
+        "start"
+      ],
+      "type": "key",
+      "target": [
+        "KEY_LEFTALT",
+        "KEY_F4"
+      ]
+    },
+    {
+      "trigger": "up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "a",
+      "type": "key",
+      "target": "KEY_SPACE"
+    },
+    {
+      "trigger": "x",
+      "type": "key",
+      "target": "KEY_S"
+    },
+    {
+      "trigger": "b",
+      "type": "key",
+      "target": "KEY_N"
+    },
+    {
+      "trigger": "start",
+      "type": "key",
+      "target": "KEY_ESC"
+    },
+    {
+      "trigger": "select",
+      "type": "key",
+      "target": "KEY_P"
+    },
+    {
+      "trigger": "y",
+      "type": "key",
+      "target": "KEY_D"
+    },
+    {
+      "trigger": "r3",
+      "type": "key",
+      "target": "KEY_F10"
+    },
+    {
+      "trigger": "l2",
+      "type": "key",
+      "target": "KEY_K"
+    },
+    {
+      "trigger": "r2",
+      "type": "key",
+      "target": "KEY_L"
+    },
+    {
+      "trigger": "pageup",
+      "type": "key",
+      "target": "KEY_M"
+    },
+    {
+      "trigger": "pagedown",
+      "type": "key",
+      "target": "KEY_Z"
+    },
+    {
+      "trigger": "joystick1up",
+      "type": "key",
+      "target": "KEY_UP"
+    },
+    {
+      "trigger": "joystick1down",
+      "type": "key",
+      "target": "KEY_DOWN"
+    },
+    {
+      "trigger": "joystick1left",
+      "type": "key",
+      "target": "KEY_LEFT"
+    },
+    {
+      "trigger": "joystick1right",
+      "type": "key",
+      "target": "KEY_RIGHT"
+    }
+  ]
+}
