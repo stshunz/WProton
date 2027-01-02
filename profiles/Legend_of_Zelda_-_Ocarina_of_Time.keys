@@ -1,5 +1,5 @@
 {
-  "wproton_para": "Legend_of_Zelda_-_Ocarina_of_Time",
+  "wproton_para": "Legend_of_Zelda_-_Majoras_Mask",
   "actions_player1": [
     {
       "trigger": [
@@ -58,11 +58,6 @@
       "target": "KEY_RIGHT"
     },
     {
-      "trigger": "r2",
-      "type": "key",
-      "target": "KEY_Z"
-    },
-    {
       "trigger": "l2",
       "type": "key",
       "target": "KEY_Z"
@@ -71,11 +66,6 @@
       "trigger": "y",
       "type": "key",
       "target": "KEY_C"
-    },
-    {
-      "trigger": "r3",
-      "type": "key",
-      "target": "KEY_ESC"
     },
     {
       "trigger": "pageup",
@@ -101,6 +91,16 @@
       "trigger": "a",
       "type": "key",
       "target": "KEY_RIGHT"
+    },
+    {
+      "trigger": "r3",
+      "type": "key",
+      "target": "KEY_ESC"
+    },
+    {
+      "trigger": "r2",
+      "type": "key",
+      "target": "KEY_R"
     }
   ]
 }
